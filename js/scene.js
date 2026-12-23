@@ -384,5 +384,57 @@ View.prototype.motes = function (g, ms, dt, W, H) {
   for (i = this.parts.length - 1; i >= 0; i--) { var p = this.parts[i]; p.age += dt; if (p.age >= p.life) { this.parts.splice(i, 1); continue; } p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.floor && p.y > p.floor) { p.y = p.floor; p.vy *= -.35; p.vx *= .6; } }
   g.globalCompositeOperation = 'source-over'; this.parts.forEach(function (p) { var k = p.age / p.life; if (p.img) return; g.globalAlpha = Math.min(1, (1 - k) * 1.8, p.age * 12 + .3); g.fillStyle = p.c[Math.min(p.c.length - 1, k * p.c.length | 0)]; var z = p.size > 1 && k > .6 ? p.size - 1 : p.size; g.fillRect(Math.round(p.x), Math.round(p.y), z, z); }); g.globalAlpha = 1;
 };
-root.SCENE = { tag: tag, View: View, LOOK: LOOK, W: 480, H: 352 };
+
+// ---------------------------------------------------------------- the map: a sheet of old paper for each world, inked by hand
+var PAPER = { crypt: [[190, 172, 158], [58, 34, 62]], deep: [[158, 180, 164], [18, 52, 62]], forge: [[208, 164, 122], [74, 24, 22]] };
+var SPOTS = { wide: [[78, 112], [152, 198], [232, 108], [306, 204], [372, 112], [408, 212]], tall: [[72, 92], [208, 112], [80, 172], [210, 192], [82, 250], [212, 266]] };
+function spots(tall) { return tall ? SPOTS.tall : SPOTS.wide; }
+function ink(g, im, x, y, col, a) { var c = cv(im.width, im.height), q = c.getContext('2d'); q.drawImage(im, 0, 0); var d = q.getImageData(0, 0, c.width, c.height), D = d.data; for (var i = 0; i < D.length; i += 4) { if (!D[i + 3]) continue; var l = (D[i] * .3 + D[i + 1] * .6 + D[i + 2] * .1) / 255; D[i] = col[0]; D[i + 1] = col[1]; D[i + 2] = col[2]; D[i + 3] = l < .16 ? 255 : l < .36 ? 150 : l < .55 ? 60 : 0; } q.putImageData(d, 0, 0); g.globalAlpha = a; g.drawImage(c, x, y); g.globalAlpha = 1; }
+function mini(room, kind, col) {          // a room as the map-maker saw it: 2 px to a tile
+  var c = cv(34, 26), g = c.getContext('2d'), R2 = room.grid; g.fillStyle = 'rgba(255,248,226,.55)'; g.fillRect(0, 0, 34, 26);
+  R2.forEach(function (row, r) { row.split('').forEach(function (ch, k) { var f = ch === '_' ? (kind === 'forge' ? '#d0481c' : '#2f6f92') : '^v<>'.indexOf(ch) >= 0 ? '#4d93ae' : ch === 'c' ? '#c0803c' : ch === 'X' ? '#e0a020' : 'DM'.indexOf(ch) >= 0 ? '#8a5426' : null;
+    if (solid(ch)) { var near = false; for (var y = -1; y < 2; y++) for (var x = -1; x < 2; x++) if (R2[r + y] && R2[r + y][k + x] && !solid(R2[r + y][k + x])) near = true; f = near ? rgb(col) : 'rgba(' + col + ',.16)'; } if (f) { g.fillStyle = f; g.fillRect(2 + k * 2, 2 + r * 2, 2, 2); } }); }); return c;
+}
+function sheet(wide, world, kind, nodes, tall) {
+  var c = cv(wide, 352), g = c.getContext('2d'), im = g.createImageData(wide, 352), D = im.data, pal = PAPER[kind], seed = kind.length * 7 + 3, look = LOOK[kind], pg = A.hex(look.page), cp = { cp: look.cap.map(A.hex), wl: look.wall.map(A.hex) };
+  for (var y = 0; y < 352; y++) for (var x = 0; x < wide; x++) {
+    var i = (y * wide + x) * 4, rag = 7 + noise(x / 9, y / 9, seed) * 7 + (noise(x / 3, y / 3, seed + 1) - .5) * 3, e = Math.min(x, y, wide - 1 - x, 351 - y) - rag, q;
+    if (e < 0) q = mix(pg, beyond(kind, x, y, 0, seed, cp), .5);
+    else { var n = noise(x / 26, y / 26, seed + 2), m = noise(x / 6, y / 6, seed + 3), k = .8 + n * .24 + (m - .5) * .1 + (hash(x, y, seed) - .5) * .05; if (Math.abs(x - wide / 2) < 1 || Math.abs(y - 176) < 1) k *= .9; else if (Math.abs(x - wide / 2 - 1.5) < 1) k *= 1.05; k *= .5 + .5 * Math.min(1, e / 16); q = [pal[0][0] * k, pal[0][1] * k, pal[0][2] * k]; if (e < 1.4) q = mix(q, pal[1], .7); }
+    D[i] = q[0]; D[i + 1] = q[1]; D[i + 2] = q[2]; D[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  var col = pal[1], at = spots(tall), f = A.foes[kind];
+  (tall ? [[f[0], 122, 48], [f[2], 126, 208]] : [[f[0], 136, 78], [f[1], 218, 176], [f[2], 296, 78]]).forEach(function (d) { ink(g, d[0]({ t: 0 }), d[1], d[2], col, .34); });
+  for (var s = 0; s < 5; s++) {              // the way from room to room, in dashes
+    var a = at[s], b = at[s + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]), side = s & 1 ? -1 : 1, open = nodes[s + 1].open;
+    for (var o = 0; o < len; o += 1) { var u = o / len, w = Math.sin(u * Math.PI) * 14 * side + Math.sin(u * 11 + s) * 2.4; if (o % 10 > 5 || (b[1] > a[1] ? o < 44 : len - o < 44) && Math.abs(b[1] - a[1]) > 60) continue; g.fillStyle = 'rgba(' + col + ',' + (open ? .85 : .3) + ')'; g.fillRect(Math.round(a[0] + (b[0] - a[0]) * u - (b[1] - a[1]) / len * w) - 1, Math.round(a[1] + (b[1] - a[1]) * u + (b[0] - a[0]) / len * w) - 1, 2, 2); }
+  }
+  nodes.forEach(function (nd, n) {
+    var boss = n === 5, w2 = boss ? 46 : 38, h2 = boss ? 40 : 30, X = at[n][0] - w2 / 2, Y = at[n][1] - h2 / 2; g.fillStyle = rgb(mix(pal[0], [255, 250, 232], .35)); g.fillRect(X, Y, w2, h2);
+    if (boss) { var face = A.bosses[kind]({ t: 0 }), fc = cv(42, 36), fg = fc.getContext('2d'); fg.fillStyle = rgb(mix(col, [0, 0, 0], .3)); fg.fillRect(0, 0, 42, 36); fg.drawImage(face, -27, kind === 'deep' ? -6 : 0); if (nd.open) g.drawImage(fc, X + 2, Y + 2); else { g.fillStyle = rgb(mix(col, pal[0], .25)); g.fillRect(X + 2, Y + 2, 42, 36); g.save(); g.beginPath(); g.rect(X + 2, Y + 2, 42, 36); g.clip(); g.globalAlpha = .5; g.drawImage(shade(face, rgb(mix(col, [0, 0, 0], .5))), X - 25, Y + 2 + (kind === 'deep' ? -6 : 0)); g.restore(); } }
+    else if (nd.open) g.drawImage(mini(world.rooms[n], kind, col), X + 2, Y + 2);
+    else { g.fillStyle = 'rgba(' + col + ',.2)'; for (var hy = 0; hy < h2 - 4; hy++) for (var hx = 0; hx < w2 - 4; hx++) if ((hx + hy) % 5 === 0) g.fillRect(X + 2 + hx, Y + 2 + hy, 1, 1); }
+    if (!nd.open) { var lx = at[n][0], ly = at[n][1]; g.fillStyle = rgb(boss ? pal[0] : col); g.fillRect(lx - 6, ly - 1, 12, 9); g.fillRect(lx - 4, ly - 7, 2, 7); g.fillRect(lx + 2, ly - 7, 2, 7); g.fillRect(lx - 3, ly - 8, 6, 2); g.fillStyle = rgb(boss ? col : pal[0]); g.fillRect(lx - 1, ly + 2, 2, 3); }
+    g.fillStyle = 'rgba(' + col + ',' + (nd.open ? 1 : .5) + ')'; [[0, 0, w2, 1], [0, h2 - 1, w2, 1], [0, 0, 1, h2], [w2 - 1, 0, 1, h2]].concat(nd.open ? [[1, h2, w2, 1], [w2, 1, 1, h2]] : []).forEach(function (q) { g.fillRect(X + q[0], Y + q[1], q[2], q[3]); });
+    if (nd.stars) for (var st = 0; st < 3; st++) g.drawImage(A.star(nd.stars[st], true), at[n][0] - 17 + st * 12, Y + h2 + 2);
+  });
+  return c;
+}
+function shade(c, col) { var o = cv(c.width, c.height), g = o.getContext('2d'); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); return o; }
+var SHEETS = {};
+// nodes: six of { open, stars: [bool, bool, bool] or null }. pick: the one being looked at. Returns nothing; draws wide x 352.
+function map(g, wide, world, nodes, pick, ms, still) {
+  var tall = wide < 400, key = wide + world.id + JSON.stringify(nodes), im = SHEETS[key]; if (!im) { SHEETS = {}; im = SHEETS[key] = sheet(wide, world, world.id, nodes, tall); }
+  g.drawImage(im, 0, 0); if (pick < 0) return; var q = spots(tall)[pick], w = pick === 5 ? 46 : 38, h = pick === 5 ? 40 : 30, b = still ? 0 : Math.round(Math.sin(ms / 180) * 1.5), x = q[0] - w / 2 - 4, y = q[1] - h / 2 - 4;
+  g.fillStyle = '#c23a1c'; [[0, 0, 1, 1], [w + 8, 0, -1, 1], [0, h + 8, 1, -1], [w + 8, h + 8, -1, -1]].forEach(function (c) { var cx = x + c[0] - c[2] * b, cy = y + c[1] - c[3] * b; g.fillRect(Math.min(cx, cx + c[2] * 9), cy - (c[3] < 0 ? 2 : 0), 9, 2); g.fillRect(cx - (c[2] < 0 ? 2 : 0), Math.min(cy, cy + c[3] * 9), 2, 9); });
+}
+var LOGO = null;
+// The title over a live room: darkness rising from below, and the name in hot iron.
+function title(g, x, wide, ms, still) {
+  if (!LOGO) LOGO = [A.word('WARRIOR', 4), A.word('LEGENDS', 4)];
+  var d = g.createLinearGradient(0, 96, 0, 176); d.addColorStop(0, 'rgba(7,5,14,0)'); d.addColorStop(1, 'rgba(7,5,14,.86)'); g.fillStyle = d; g.fillRect(x, 96, wide, 256);
+  LOGO.forEach(function (l, i) { var lx = Math.round(x + wide / 2 - l.width / 2), ly = 116 + i * 46; g.drawImage(l, lx, ly); if (l.glow) { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = still ? .2 : .2 + .14 * Math.sin(ms / 420 + i) + .05 * Math.sin(ms / 90); g.drawImage(l.glow, lx, ly); g.restore(); } });
+}
+root.SCENE = { tag: tag, map: map, spots: spots, title: title, View: View, LOOK: LOOK, W: 480, H: 352 };
 })(typeof window !== 'undefined' ? window : globalThis);

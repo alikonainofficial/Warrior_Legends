@@ -19,7 +19,7 @@
     ['k', 'Brass keys', function () { return ART.item('k'); }], ['m', 'Moon keys', function () { return ART.item('m'); }]];
 
   // onRewind, onRestart: the two buttons of the "lost" bar
-  // buttons: [{ id, label, key, onClick }], or onHold(true | false) for one that acts while it is held down
+  // buttons: [{ id, on: the mode it shows in, label, key, onClick }], or onHold(true | false) for one that acts while it is held down
   function init(opts) {
     view = { w: opts.width, h: opts.height };
     el.frame = document.querySelector('.arcade-frame'); el.canvas = el.frame.querySelector('canvas'); el.stage = document.querySelector('.arcade-stage');
@@ -33,13 +33,16 @@
     el.lost = make('div', 'wl-lost', el.frame); el.lost.setAttribute('role', 'status'); make('span', '', el.lost).textContent = 'This path is lost.';
     [['Rewind', opts.onRewind], ['Restart', opts.onRestart]].forEach(function (q) { var b = make('button', 'wl-btn', el.lost); b.type = 'button'; b.textContent = q[0]; b.tabIndex = -1; b.addEventListener('click', q[1]); });
     el.bar = make('div', 'wl-bar'); el.frame.after(el.bar); el.buttons = {};
+    el.tally = make('div', 'wl-hud wl-tally'); el.hud.after(el.tally);
+    el.pause = make('button', 'arcade-mute wl-pause', document.querySelector('.arcade-top')); el.pause.type = 'button'; el.pause.textContent = 'Pause'; el.pause.addEventListener('click', opts.onPause);
+    el.screen = make('div', 'wl-screen', el.frame);
     opts.buttons.forEach(function (b) {
-      var x = make('button', 'wl-btn', el.bar); x.type = 'button'; x.textContent = b.label; if (b.key) make('kbd', '', x).textContent = b.key;
+      var x = make('button', 'wl-btn wl-on-' + b.on, el.bar); x.type = 'button'; x.textContent = b.label; if (b.key) make('kbd', '', x).textContent = b.key;
       if (b.onHold) holdable(x, b.onHold); else x.addEventListener('click', b.onClick);
       el.buttons[b.id] = x;
     });
     el.say = make('div', 'wl-say', el.frame); el.card = make('div', 'wl-card', el.frame); el.live = make('div', 'wl-sr', el.stage); el.live.setAttribute('aria-live', 'polite');
-    root.addEventListener('resize', layout); layout();
+    root.addEventListener('keydown', keys, true); root.addEventListener('resize', layout); layout();
   }
 
   function holdable(x, f) {
@@ -59,13 +62,88 @@
     el.canvas.classList.toggle('wl-smooth', w * dpr < view.w - 1);
   }
 
+  // ------------------------------------------------------------ screens. mode: title, map, room, result, journal, settings
+  var back = null;
+  function mode(name) { document.body.setAttribute('data-wl', name); back = null; el.screen.textContent = ''; el.screen.className = 'wl-screen wl-' + name; card(null); tip(''); lost(false); hush(); layout(); }
+  function button(label, parent, f, cls) { var b = make('button', 'wl-btn' + (cls ? ' ' + cls : ''), parent); b.type = 'button'; b.textContent = label; b.addEventListener('click', f); return b; }
+  function pic(c, parent, z) { c = copyOf(c); c.style.width = c.width * z + 'px'; c.style.height = c.height * z + 'px'; c.className = 'wl-pic'; c.setAttribute('aria-hidden', 'true'); parent.appendChild(c); return c; }
+  function copyOf(c) { var o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); return o; }
+  function focus(b) { if (b) b.focus({ preventScroll: true }); }
+
+  // Menus work by arrows as well as Tab: an arrow goes to the nearest thing that way. Outside a room the shell's own keys stay out of it.
+  function keys(e) {
+    var m = document.body.getAttribute('data-wl'); if (m === 'room' || !m || e.ctrlKey || e.metaKey || e.altKey) return;
+    var a = document.activeElement, slider = a && a.tagName === 'INPUT', way = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code];
+    if (/^(KeyR|KeyP|Escape)$/.test(e.code)) { e.stopImmediatePropagation(); if (e.code === 'Escape' && back) { e.preventDefault(); back(); } return; }
+    if (el.any && !/^(Tab|Shift|Control|Alt|Meta|CapsLock|F\d+)/.test(e.code) && !e.repeat) { var f = el.any; el.any = null; e.preventDefault(); e.stopImmediatePropagation(); f(); return; }
+    if (!way || (slider && way[0])) return; e.preventDefault(); e.stopImmediatePropagation();
+    if (way[0] && a && a.classList.contains('wl-node')) { var row = Array.prototype.slice.call(el.screen.querySelectorAll('.wl-node')), nx = row[row.indexOf(a) + way[0]]; if (nx) { focus(nx); return; } }     // on the map, along the path
+    var all = Array.prototype.filter.call(el.stage.querySelectorAll('.wl-screen button, .wl-screen input, .wl-bar button'), function (b) { return b.offsetParent && !b.disabled; }), here = all.indexOf(a) < 0 ? null : a.getBoundingClientRect(), best = null, low = 1e9;
+    if (!here) { focus(all[0]); return; }
+    all.forEach(function (b) { if (b === a) return; var r = b.getBoundingClientRect(), dx = (r.left + r.right - here.left - here.right) / 2, dy = (r.top + r.bottom - here.top - here.bottom) / 2, along = dx * way[0] + dy * way[1], off = Math.abs(dx * way[1]) + Math.abs(dy * way[0]); if (along < 6) return; var d = along + off * 2.2; if (d < low) { low = d; best = b; } });
+    focus(best);
+  }
+
+  // o: { first, lines: [...] or null, buttons: [[label, f]...] }. On a first visit any key at all begins.
+  function title(o) {
+    mode('title'); var box = make('div', 'wl-title', el.screen); if (o.lines) { var p = make('p', 'wl-premise', box); o.lines.forEach(function (l) { make('span', '', p).textContent = l; }); }
+    var row = make('div', 'wl-menu', box), first = null; o.buttons.forEach(function (b, i) { var x = button(b[0], row, b[1], i ? '' : 'wl-main'); first = first || x; });
+    make('div', 'wl-foot', box).textContent = o.foot; el.any = o.first ? o.buttons[0][1] : null; focus(first);
+  }
+  // o: { name, spots, wide, nodes: [{ label, say, open }], pick, tell(n) → [heading, line], onPick, onGo, prev, next }
+  function map(o) {
+    mode('map'); back = o.onBack; el.any = null; var head = make('div', 'wl-map-head', el.screen), l = button('\u25C0', head, o.prev || function () {}), h = make('h2', '', head), r = button('\u25B6', head, o.next || function () {});
+    l.disabled = !o.prev; r.disabled = !o.next; l.setAttribute('aria-label', 'Previous world'); r.setAttribute('aria-label', 'Next world'); h.textContent = o.name;
+    var note = make('div', 'wl-map-note'), t = make('strong', '', note), d = make('span', '', note), pick = null;
+    o.nodes.forEach(function (n, i) {
+      var b = make('button', 'wl-node' + (n.open ? '' : ' wl-shut'), el.screen), z = i === 5 ? [46, 40] : [38, 30]; b.type = 'button'; b.style.left = (o.spots[i][0] - z[0] / 2) / o.wide * 100 + '%'; b.style.top = (o.spots[i][1] - z[1] / 2) / 352 * 100 + '%'; b.style.width = z[0] / o.wide * 100 + '%'; b.style.height = z[1] / 352 * 100 + '%';
+      b.setAttribute('aria-label', n.say); if (!n.open) b.setAttribute('aria-disabled', 'true'); var s = make('span', '', b); s.textContent = n.label; s.style.top = (n.stars ? 160 : 118) - (i === 5 ? 12 : 0) + '%';
+      function look() { o.onPick(i); var w = o.tell(i); t.textContent = w[0]; d.textContent = w[1]; }
+      b.addEventListener('focus', look); b.addEventListener('pointerenter', look); b.addEventListener('click', function () { look(); if (n.open) o.onGo(i); }); if (i === o.pick) pick = b;
+    });
+    el.screen.appendChild(note); focus(pick);
+  }
+  // o: { label, stars: [{ on, text }] or null, steps, lines: [...], relic: { pic, name, line } or null, buttons }
+  function result(o) {
+    mode('result'); var box = make('div', 'wl-panel wl-card-result', el.screen); make('div', 'wl-kicker', box).textContent = 'Room cleared'; make('h2', '', box).textContent = o.label;
+    if (o.stars) { var row = make('div', 'wl-stars', box); o.stars.forEach(function (s, i) { var c = make('div', 'wl-star' + (s.on ? ' wl-won' : ''), row); c.style.setProperty('--n', i); pic(ART.star(false), c, 2); if (s.on) pic(ART.star(true), c, 2).classList.add('wl-lit'); make('span', '', c).textContent = s.text; make('span', 'wl-sr', c).textContent = s.on ? ': earned' : ': not yet'; }); }
+    make('p', 'wl-steps', box).textContent = o.steps;
+    if (o.relic) { var rl = make('div', 'wl-relic', box); pic(o.relic.pic, rl, 2); var tx = make('div', '', rl); make('strong', '', tx).textContent = o.relic.name; make('span', '', tx).textContent = o.relic.line; }
+    o.lines.forEach(function (l) { make('p', 'wl-news', box).textContent = l; });
+    var menu = make('div', 'wl-menu', box), first = null; o.buttons.forEach(function (b, i) { var x = button(b[0], menu, b[1], i ? '' : 'wl-main'); first = first || x; }); back = o.onBack; el.any = null; focus(first);
+  }
+  // tabs: [{ name, count, slots: [{ pic, z, on, title, text, act, chosen }] }]
+  function journal(tabs, at, onBack) {
+    mode('journal'); back = onBack; el.any = null; var box = make('div', 'wl-panel wl-book', el.screen), head = make('div', 'wl-tabs', box), grid = make('div', 'wl-grid', box), foot = make('div', 'wl-book-note', box), t = make('strong', '', foot), d = make('span', '', foot); foot.setAttribute('aria-live', 'polite');
+    head.setAttribute('role', 'tablist');
+    function open(i, keep) {
+      at = i; grid.textContent = ''; grid.className = 'wl-grid wl-grid-' + tabs[i].name.toLowerCase(); Array.prototype.forEach.call(head.children, function (b, n) { if (b.getAttribute('role') === 'tab') b.setAttribute('aria-selected', n === i ? 'true' : 'false'); }); t.textContent = tabs[i].name; d.textContent = tabs[i].about;
+      tabs[i].slots.forEach(function (s) { var b = make('button', 'wl-slot' + (s.on ? '' : ' wl-unknown') + (s.chosen ? ' wl-chosen' : ''), grid); b.type = 'button'; pic(s.pic, b, s.z); b.setAttribute('aria-label', s.title + '. ' + s.text); if (s.chosen !== undefined) b.setAttribute('aria-pressed', s.chosen ? 'true' : 'false');
+        function look() { t.textContent = s.title; d.textContent = s.text; } b.addEventListener('focus', look); b.addEventListener('pointerenter', look); b.addEventListener('click', function () { look(); if (s.act) { var n = Array.prototype.indexOf.call(grid.children, b); tabs = s.act(); open(at, n); } }); });
+      if (keep !== undefined) focus(grid.children[keep]);
+    }
+    tabs.forEach(function (q, i) { var b = button(q.name + ' ' + q.count, head, function () { open(i); }); b.setAttribute('role', 'tab'); }); button('Close', head, onBack, 'wl-close'); open(at); focus(head.children[at]);
+  }
+  // rows: [{ label, note, value 0..10 or true/false, set(v) }]
+  function settings(rows, onBack) {
+    mode('settings'); back = onBack; el.any = null; var box = make('div', 'wl-panel wl-set', el.screen); make('h2', '', box).textContent = 'Settings'; var first = null;
+    rows.forEach(function (r, i) {
+      var row = make('div', 'wl-row', box), id = 'wl-set-' + i, lab = make('label', '', row); lab.htmlFor = id; make('span', '', lab).textContent = r.label; if (r.note) make('small', '', lab).textContent = r.note;
+      if (typeof r.value === 'number') { var s = make('input', 'wl-range', row), v = make('b', '', row); s.type = 'range'; s.min = 0; s.max = 10; s.step = 1; s.id = id; s.value = r.value; v.textContent = r.value; s.style.setProperty('--v', r.value * 10 + '%'); s.addEventListener('input', function () { v.textContent = s.value; s.style.setProperty('--v', s.value * 10 + '%'); r.set(+s.value); }); first = first || s; }
+      else { var b = make('button', 'wl-btn wl-switch', row); b.type = 'button'; b.id = id; b.setAttribute('role', 'switch'); var show = function (on) { b.setAttribute('aria-checked', on ? 'true' : 'false'); b.textContent = on ? 'On' : 'Off'; }; show(r.value); b.addEventListener('click', function () { r.value = !r.value; show(r.value); r.set(r.value); }); first = first || b; }
+    });
+    button('Done', make('div', 'wl-menu', box), onBack, 'wl-main'); focus(first);
+  }
+  function dpad(on) { if (on && !el.pad) el.pad = root.Arcade.touch.dpad({ up: 'Pad-up', down: 'Pad-down', left: 'Pad-left', right: 'Pad-right' }); if (el.pad) el.pad.style.display = on ? '' : 'none'; layout(); }
+  function tally(stars, relics, rooms) { el.tally.textContent = ''; [[ART.star(true), stars + ' / 54', 'Stars'], [ART.item('R'), relics + ' / 18', 'Relics'], [null, rooms + ' / 18', 'Rooms']].forEach(function (q) { if (q[1][0] === '-') return; var s = make('span', 'wl-stat', el.tally); s.title = q[2]; if (q[0]) pic(q[0], s, 1); make('span', q[0] ? 'wl-sr' : '', s).textContent = q[2]; make('b', '', s).textContent = q[1]; }); }
+
   function hud(s, par) {
     ['hp', 'atk', 'def', 'k', 'm'].forEach(function (n) { if (stats[n].val.textContent !== String(s[n])) stats[n].val.textContent = s[n]; });
     stats.k.box.classList.toggle('wl-none', !s.k); stats.m.box.classList.toggle('wl-none', !s.m);
     stats.steps.val.textContent = s.steps; stats.par.textContent = par ? '/ par ' + par : '';
   }
   function scale() { return view.w / el.canvas.clientWidth; }     // canvas units per CSS pixel
-  function title(text) { document.querySelector('.arcade-title').textContent = text; }
+  function name(text) { document.querySelector('.arcade-title').textContent = text; }
   function theme(bg) { document.documentElement.style.setProperty('--wl-bg', bg); }
   function enable(id, on) { el.buttons[id].disabled = !on; }
 
@@ -100,5 +178,5 @@
   function hush() { clearTimeout(sayTimer); el.say.classList.remove('wl-on'); }
   function announce(text) { el.live.textContent = text; }
 
-  root.UI = { init: init, layout: layout, scale: scale, hud: hud, title: title, theme: theme, enable: enable, say: say, card: card, tip: tip, lost: lost, hush: hush, announce: announce };
+  root.UI = { init: init, layout: layout, scale: scale, hud: hud, name: name, mode: mode, title: title, map: map, result: result, journal: journal, settings: settings, tally: tally, dpad: dpad, theme: theme, enable: enable, say: say, card: card, tip: tip, lost: lost, hush: hush, announce: announce };
 })(window);

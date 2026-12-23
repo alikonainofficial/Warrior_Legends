@@ -397,5 +397,48 @@ function item(k) {
   if (k === 'R') s.poly([[12, 1], [20, 8], [17, 19], [12, 23], [7, 19], [4, 8]], R.violet, 1, .45).poly([[12, 4], [16, 9], [12, 19], [8, 9]], R.violet, 1.25, .8).dot(9, 7, '#ffffff', 2, 2);
   return s.render();
 }
-root.ART = { T: T, R: R, K: K, Sprite: Sprite, hex: hex, look: 'ember', hero: hero, HERO: HERO, HEROES: HEROES, item: item, foes: { crypt: [skeleton, knight, wraith], deep: [crab, guard, function (a) { return eye(a, false); }], forge: [imp, golem, function (a) { return eye(a, true); }] }, bosses: { crypt: boneKing, deep: warden, forge: titan } };
+// ---- the 18 relics, 24x24: what the violet crystal turns out to hold. Keyed by room id
+var RELICS = {
+  'w1-1': function (s) { s.limb(6, 20, 1.2, 15, 8, 1.1, R.wood, .25).ball(16.4, 6.4, 2.6, 3, R.iron, -.1).dot(17, 5, '#e85c20', 1, 1).limb(17, 3, .6, 19, 1.6, .5, R.iron, .3); },
+  'w1-2': function (s) { s.ball(12, 13, 8, 8, R.brass, .1); hole(s, 12, 13, 5.4); s.limb(12, 5, 1.4, 12, 2.6, 1.4, R.brass, .1).dot(10, 20, '#4a2a1c', 1, 1).dot(17, 17, '#4a2a1c', 1, 1); },
+  'w1-3': function (s) { s.ball(10, 12, 8, 5.2, R.red, .1).poly([[16, 12], [23, 6], [22, 12], [23, 18]], R.red, .8, .4).limb(9, 7.6, 1, 14, 5, .8, R.brass, .1).dot(5, 10, '#fff6d0', 2, 2).dot(5, 11, '#120a18', 1, 1); s.limb(9, 9, .6, 9, 15, .6, R.brass, .3).limb(13, 9, .6, 13, 15, .6, R.brass, .3); },
+  'w1-4': function (s) { s.poly([[4, 3], [20, 3], [20, 21], [4, 21]], R.leather, .9, .5).poly([[6, 19], [20, 19], [20, 21], [6, 21]], R.bone, .9, .8).limb(6, 4, .7, 6, 18, .7, R.leather, -.2).poly([[9, 6], [17, 6], [17, 11], [9, 11]], R.bone, .8, .65).dot(10, 8, '#40364a', 6, 1).dot(10, 10, '#40364a', 4, 1).ball(18.6, 12, 1.6, 1.6, R.brass, .2); },
+  'w1-5': function (s) { s.ball(9, 14, 5.6, 5.4, R.bone, .02).poly([[9, 9], [22, 9], [22, 13], [13, 14]], R.bone, .95, .6).ball(9, 14, 2, 2, R.bone, -.8).dot(15, 9, '#40364a', 2, 2).limb(4, 10, .8, 2, 5, .6, R.leather, .2).limb(2, 5, .6, 7, 3, .6, R.leather, .2); },
+  'w1-6': function (s) { s.ball(12, 9, 6.4, 5.8, R.bone, .12).limb(8.4, 11, 2.8, 8, 19, 1.3, R.bone, .05).limb(15.6, 11, 2.8, 16, 19, 1.3, R.bone, 0).ball(12, 5.6, 2, 1, R.bone, -.2); },
+  'w2-1': function (s) { s.poly([[2, 13], [22, 13], [18, 20], [6, 20]], R.bone, 1, .6).poly([[12, 2], [18, 13], [6, 13]], R.bone, 1.05, .75).limb(12, 3, .5, 12, 13, .5, R.bone, -.35).limb(2, 13, .5, 22, 13, .5, R.bone, -.3); },
+  'w2-2': function (s) { s.poly([[3, 5], [9, 3], [15, 5], [21, 3], [21, 19], [15, 21], [9, 19], [3, 21]], R.bone, .85, .55).limb(9, 4, .5, 9, 19, .5, R.bone, -.4).limb(15, 5, .5, 15, 20, .5, R.bone, -.4).limb(5, 17, .6, 8, 12, .6, R.leather).limb(8, 12, .6, 13, 14, .6, R.leather).limb(13, 14, .6, 18, 8, .6, R.leather).limb(6, 8, .8, 11, 12, .8, R.red, .3).limb(11, 8, .8, 6, 12, .8, R.red, .3); },
+  'w2-3': function (s) { s.limb(5, 21, 1.4, 11, 13, 1.3, R.steel, .1).limb(11, 13, 1.3, 13, 10, 2.2, R.steel, .1).limb(12, 9, .9, 9, 3, .7, R.steel, .2).limb(13, 9, .9, 13, 2, .7, R.steel, .2).limb(14, 9, .9, 18, 4, .7, R.steel, .2).limb(18, 4, .7, 21, 6, .7, R.steel, .1); },
+  'w2-4': function (s) { s.ball(12, 12, 9, 9, R.red, .08); hole(s, 12, 12, 6); s.limb(12, 4, 1.4, 12, 20, 1.4, R.red, .05).limb(4, 12, 1.4, 20, 12, 1.4, R.red, .05).ball(12, 12, 3, 3, R.brass, .1).ball(12, 12, 1.2, 1.2, R.iron, -.2); },
+  'w2-5': function (s) { s.ball(12, 11, 9, 9, R.brass, .05).ball(12, 11, 6.8, 6.8, K.blue, .1).ball(10, 9, 2.6, 2.2, K.ice, .5).limb(17, 18, 1.4, 20, 22, 1.3, R.brass); },
+  'w2-6': function (s) { s.limb(12, 1, .6, 6, 6, .6, R.brass, .2).limb(12, 1, .6, 18, 6, .6, R.brass, .2).ball(7.4, 14, 5.6, 6.6, R.brass, .1).ball(16.6, 14, 5.6, 6.6, R.brass, .02).ball(7.4, 14, 3.4, 4.2, R.bone, .1).ball(16.6, 14, 3.4, 4.2, R.bone, .1); [[6, 13], [8, 13], [15, 13], [17, 13]].forEach(function (q) { s.dot(q[0], q[1], '#3a2c3c', 1, 1); }); s.dot(6, 16, '#3a2c3c', 3, 1).dot(15, 16, '#3a2c3c', 3, 1); },
+  'w3-1': function (s) { s.ball(11, 15, 4.6, 6.6, R.ghost, .15).ball(12.4, 10, 5, 4.4, R.ghost, .2); [[7.4, 4.6, 1.5], [10.6, 3.2, 1.6], [13.8, 3.4, 1.5], [16.6, 5, 1.3], [18.4, 7.4, 1.1]].forEach(function (q) { s.ball(q[0], q[1], q[2], q[2], R.ghost, .25); }); s.dot(10, 9, '#ffffff', 2, 3); },
+  'w3-2': function (s) { s.ball(12, 9.6, 8, 8.4, R.brass, .05).ball(12, 9.6, 6, 6.4, R.ghost, .12).limb(12, 18, 1.8, 12, 23, 1.5, R.brass).limb(10, 4, .5, 13, 9, .5, R.iron, -.1).limb(13, 9, .5, 9, 13, .5, R.iron, -.1).limb(13, 9, .5, 17, 11, .5, R.iron, -.1); },
+  'w3-3': function (s) { s.ball(12, 12, 9, 9, R.brass, .05).ball(12, 12, 6.8, 6.8, R.brass, -.12).poly([[8, 9], [12, 6], [16, 9], [16, 17], [13.4, 17], [13.4, 13], [10.6, 13], [10.6, 17], [8, 17]], R.brass, 1.05, .8); },
+  'w3-4': function (s) { s.ball(12, 20, 8, 2.6, R.iron, .1).limb(12, 19, 4, 12, 13, 3.6, R.bone, .05).limb(9, 14, 1.2, 8.6, 18, 1, R.bone, .1).ball(12, 11.4, 3.4, 1.2, R.bone, .2).limb(12, 11, .5, 12, 9, .5, R.iron); s.lit = true; s.ball(12, 6.4, 2.2, 3.6, R.ember, .3).ball(12, 7.6, 1, 1.8, R.ember, .8); s.lit = false; },
+  'w3-5': function (s) { s.limb(12, 2, 1.3, 12, 14, 1.5, R.iron, .15).ball(12, 17.4, 5, 4.8, R.iron, .12).limb(9.4, 2, 1.2, 14.6, 2, 1.2, R.iron, .2).ball(12, 22, 1.6, 1.2, R.iron, 0); },
+  'w3-6': function (s) { s.ball(12, 19.4, 8.4, 3.6, R.slag, .05).ball(8, 17.6, 3, 2.4, R.slag, .12).ball(16.4, 17.8, 3, 2.4, R.slag, .02); s.lit = true; s.ball(12, 13, 5, 5.6, R.ember, .15).ball(12, 14, 2.8, 3.4, R.ember, .75).limb(12, 9, 2, 13, 3, .6, R.ember, .35); s.lit = false; }
+};
+function hole(s, cx, cy, r) { for (var y = 0; y < s.h; y++) for (var x = 0; x < s.w; x++) if (Math.hypot(x + .5 - cx, y + .5 - cy) < r) s.p[y * s.w + x] = undefined; }
+function relic(id) { var s = new Sprite(24, 24); RELICS[id](s); return s.render(); }
+var STAR = ['....#....', '...###...', '...###...', '#########', '.#######.', '..#####..', '..#####..', '.###.###.', '.#.....#.'];
+function star(on, small) {
+  if (small) { var m = new Sprite(11, 11); m.map(1, 1, STAR, function () { return [on ? K.gold[3] : hex('#4a4668')]; }); if (on) m.dot(5, 1, K.gold[4], 1, 3).dot(2, 4, K.gold[4], 3, 1); return m.render(on ? '#5a2f16' : '#2a2742'); }
+  var n = small ? 9 : 24, s = new Sprite(n, n), c = n / 2, p = []; for (var i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, r = (i & 1 ? .46 : 1) * (c - .6); p.push([c + Math.cos(a) * r, c + .4 + Math.sin(a) * r]); }
+  s.poly(p, on ? K.gold : ramp('#1a1830', '#24223e', '#2f2d50', '#3b3963', '#4a4878'), on ? 1.05 : .7, on ? .5 : .35); if (on && !small) s.dot(9, 7, '#ffffff', 2, 2); return s.render(on ? '#2a1408' : '#0b0a14'); }
+// ---- the capes he can earn
+var CAPES = { crimson: K.blood, teal: ramp('#06262c', '#0c4a50', '#168078', '#34c0a4', '#a0f4d8'), violet: ramp('#1c0c38', '#3c1c6c', '#6a34a8', '#a464e0', '#e4bcff'), gold: ramp('#4a240c', '#8c5414', '#d0902a', '#ffcf58', '#fff2b8'), bone: ramp('#3a3240', '#6e6268', '#a89c92', '#dcd2bc', '#fffbe8'), sea: K.blue, ember: ramp('#5c1408', '#a83410', '#f0701c', '#ffb23c', '#fff0a0'), steel: ramp('#1a2030', '#343e56', '#5a6884', '#8c9cb8', '#d4e0f0') };
+// ---- the name of the game, letter by letter, struck in hot iron
+var LETTERS = {
+  W: ['1100011', '1100011', '1100011', '1100011', '1101011', '1101011', '1111111', '1110111', '1100011', '1000001'], A: ['0011100', '0111110', '1100011', '1100011', '1100011', '1111111', '1111111', '1100011', '1100011', '1100011'],
+  R: ['1111100', '1111110', '1100011', '1100011', '1100110', '1111100', '1101100', '1100110', '1100011', '1100001'], I: ['111', '111', '010', '110', '110', '110', '110', '010', '111', '111'], O: ['0011100', '0111110', '1100011', '1100011', '1100011', '1100011', '1100011', '1100011', '0111110', '0011100'],
+  L: ['1110000', '1100000', '1100000', '1100000', '1100000', '1100000', '1100000', '1100001', '1111111', '1111111'], E: ['1111111', '1111111', '1100000', '1100000', '1111100', '1111100', '1100000', '1100000', '1111111', '1111111'], G: ['0011110', '0111111', '1100001', '1100000', '1100000', '1100111', '1100111', '1100011', '0111111', '0011110'],
+  N: ['1000011', '1100011', '1110011', '1111011', '1111111', '1101111', '1100111', '1100011', '1100011', '1100001'], D: ['1111100', '1111110', '1100011', '1100011', '1100011', '1100011', '1100011', '1100011', '1111110', '1111100'], S: ['0111110', '1111111', '1100001', '1110000', '0111110', '0011111', '0000111', '1000011', '1111111', '0111110'] };
+function word(str, z) {      // z: art pixels to a letter pixel
+  var wide = 0; str.split('').forEach(function (c) { wide += LETTERS[c][0].length + 1; }); var s = new Sprite(wide * z + 6, 10 * z + 6), at = 0;
+  str.split('').forEach(function (c) { LETTERS[c].forEach(function (row, r) { row.split('').forEach(function (b, k) { if (b !== '1') return; for (var y = 0; y < z; y++) for (var x = 0; x < z; x++) {
+    var v = (r * z + y) / (10 * z), up = !r || LETTERS[c][r - 1][k] !== '1', le = !k || row[k - 1] !== '1', dn = r === 9 || LETTERS[c][r + 1][k] !== '1', l = .78 - v * .3 + ((up && !y) || (le && !x) ? .34 : 0) - (dn && y === z - 1 ? .3 : 0);
+    s.lit = v > .52; s.put(2 + (at + k) * z + x, 2 + r * z + y, v < .34 ? R.steel : v < .56 && (x + y + r) % 3 ? R.steel : v < .72 ? K.gold : K.emberL, v < .56 ? l : l - .12); } }); }); at += LETTERS[c][0].length + 1; });
+  s.lit = false; return s.render('#0a0610');
+}
+root.ART = { T: T, R: R, K: K, CAPES: CAPES, relic: relic, star: star, word: word, Sprite: Sprite, hex: hex, look: 'ember', hero: hero, HERO: HERO, HEROES: HEROES, item: item, foes: { crypt: [skeleton, knight, wraith], deep: [crab, guard, function (a) { return eye(a, false); }], forge: [imp, golem, function (a) { return eye(a, true); }] }, bosses: { crypt: boneKing, deep: warden, forge: titan } };
 })(typeof window !== 'undefined' ? window : globalThis);
