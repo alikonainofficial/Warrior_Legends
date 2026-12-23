@@ -29,7 +29,7 @@
       make('span', 'wl-sr', s).textContent = i[1]; stats[i[0]] = { box: s, val: make('b', '', s) };
     });
     var t = make('span', 'wl-stat', el.hud); make('span', '', t).textContent = 'Steps'; stats.steps = { box: t, val: make('b', '', t) }; stats.par = make('span', '', t);
-    el.tip = make('div', 'wl-tip', el.frame); el.speak = make('div', 'wl-speak', el.frame);
+    el.tip = make('div', 'wl-tip', el.frame); el.speak = make('div', 'wl-speak', el.frame); el.prompt = make('div', 'wl-prompt', el.frame);
     el.lost = make('div', 'wl-lost', el.frame); el.lost.setAttribute('role', 'status'); make('span', '', el.lost).textContent = 'This path is lost.';
     [['Rewind', opts.onRewind], ['Restart', opts.onRestart]].forEach(function (q) { var b = make('button', 'wl-btn', el.lost); b.type = 'button'; b.textContent = q[0]; b.tabIndex = -1; b.addEventListener('click', q[1]); });
     el.bar = make('div', 'wl-bar'); el.frame.after(el.bar); el.buttons = {};
@@ -64,7 +64,7 @@
 
   // ------------------------------------------------------------ screens. mode: title, map, room, result, journal, settings
   var back = null;
-  function mode(name) { document.body.setAttribute('data-wl', name); back = null; el.screen.textContent = ''; el.screen.className = 'wl-screen wl-' + name; card(null); tip(''); lost(false); hush(); speak(''); layout(); }
+  function mode(name) { document.body.setAttribute('data-wl', name); back = null; el.screen.textContent = ''; el.screen.className = 'wl-screen wl-' + name; card(null); tip(''); lost(false); hush(); prompt(''); speak(''); layout(); }
   function button(label, parent, f, cls) { var b = make('button', 'wl-btn' + (cls ? ' ' + cls : ''), parent); b.type = 'button'; b.textContent = label; b.addEventListener('click', f); return b; }
   function pic(c, parent, z) { c = copyOf(c); c.style.width = c.width * z + 'px'; c.style.height = c.height * z + 'px'; c.className = 'wl-pic'; c.setAttribute('aria-hidden', 'true'); parent.appendChild(c); return c; }
   function copyOf(c) { var o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); return o; }
@@ -103,7 +103,7 @@
     var note = make('div', 'wl-map-note'), t = make('strong', '', note), d = make('span', '', note), pick = null;
     o.nodes.forEach(function (n, i) {
       var b = make('button', 'wl-node' + (n.open ? '' : ' wl-shut'), el.screen), z = i === 5 ? [46, 40] : [38, 30]; b.type = 'button'; b.style.left = (o.spots[i][0] - z[0] / 2) / o.wide * 100 + '%'; b.style.top = (o.spots[i][1] - z[1] / 2) / 352 * 100 + '%'; b.style.width = z[0] / o.wide * 100 + '%'; b.style.height = z[1] / 352 * 100 + '%';
-      b.setAttribute('aria-label', n.say); if (!n.open) b.setAttribute('aria-disabled', 'true'); var s = make('span', '', b); s.textContent = n.label; s.style.top = (n.stars ? 160 : 118) - (i === 5 ? 12 : 0) + '%';
+      b.setAttribute('aria-label', n.say); if (!n.open) b.setAttribute('aria-disabled', 'true'); var s = make('span', '', b); s.textContent = n.label; s.style.top = (n.stars ? 160 : i === 5 ? 136 : 118) - (n.stars && i === 5 ? 12 : 0) + '%';
       function look() { o.onPick(i); var w = o.tell(i); t.textContent = w[0]; d.textContent = w[1]; }
       b.addEventListener('focus', look); b.addEventListener('pointerenter', look); b.addEventListener('click', function () { look(); if (n.open) o.onGo(i); }); if (i === o.pick) pick = b;
     });
@@ -177,6 +177,11 @@
     el.tip.classList.toggle('wl-on', !!text); if (!text) return; el.tip.textContent = text;
     var W = el.frame.clientWidth, half = el.tip.offsetWidth / 2 + 3; el.tip.style.left = Math.max(half, Math.min(W - half, x * W)) + 'px'; el.tip.style.top = y * el.frame.clientHeight + 'px';
   }
+  // The first room's few words.
+  function prompt(text, x, y) {
+    el.prompt.classList.toggle('wl-on', !!text); if (!text) return; if (el.prompt.textContent !== text) { el.prompt.textContent = text; announce(text); }
+    var W = el.frame.clientWidth, half = el.prompt.offsetWidth / 2 + 3; el.prompt.style.left = Math.max(half, Math.min(W - half, x * W)) + 'px'; el.prompt.style.top = y * el.frame.clientHeight + 'px';
+  }
   // Never blocks anything: it lies over the bottom wall, which every room has.
   function lost(on) {
     if (on) speak('');
@@ -192,5 +197,5 @@
   function hush() { clearTimeout(sayTimer); el.say.classList.remove('wl-on'); }
   function announce(text) { el.live.textContent = text; }
 
-  root.UI = { init: init, layout: layout, scale: scale, hud: hud, name: name, mode: mode, title: title, map: map, result: result, journal: journal, settings: settings, tally: tally, dpad: dpad, theme: theme, enable: enable, say: say, card: card, tip: tip, lost: lost, speak: speak, hush: hush, announce: announce };
+  root.UI = { init: init, layout: layout, scale: scale, hud: hud, name: name, mode: mode, title: title, map: map, result: result, journal: journal, settings: settings, tally: tally, dpad: dpad, theme: theme, enable: enable, say: say, card: card, tip: tip, prompt: prompt, lost: lost, speak: speak, hush: hush, announce: announce };
 })(window);

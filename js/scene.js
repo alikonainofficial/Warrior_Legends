@@ -5,6 +5,7 @@
  *   view.s     the state to show            view.hero  { x, y, face, walk, swing, pose, relic, cape, gear }, or nothing: stand at s.at
  *   view.duel  { i, x, y, hit, white } moves the foe on tile i while it fights; view.pulse(i) shakes a price that was refused
  *   view.mark  a tile to point at     view.route { tiles, warm } dots on the floor     view.lost  his lantern gutters
+ *   view.window [x, width]: the part of the room that will be seen, or null for all of it
  *   view.happen(event)  play the effect of a RULES event        view.low / view.calm  fewer effects / reduced motion
  */
 (function (root) {
@@ -236,7 +237,7 @@ function View(worldIx, room, world) {
   this.s = RU.initial(P); this.hero = null; this.low = false; this.calm = false; this.cache = {}; this.parts = []; this.acts = {}; this.floats = []; this.beams = []; this.duel = null; this.shook = null; this.mark = -1; this.route = null; this.lost = false; this.dim = 0; this.snaps = []; this.reel = -1e9; this.fall = null; this.flashed = -1e9; this.throne = P.cells.indexOf('B'); this.now = 0;
   var lamps = this.lamps = []; for (var r = 0; r < P.rows - 1; r++) for (var c = 1; c < P.cols - 1; c++) if (P.cells[r * P.cols + c] === '#' && !solid(P.cells[(r + 1) * P.cols + c]) && !/[DMB123]/.test(P.cells[(r + 1) * P.cols + c]) && (c * 3 + r * 5 + seed) % 7 === 0) lamps.push([c * T + 16, r * T + 19]);
   this.baked = bake(P, look, seed, kind, lamps); this.base = this.baked.base;
-  this.liquid = cv(W, H); this.still = cv(W, H); this.bloom = cv(W, H); this.light = cv(W, H); this.tint = cv(W, H); this.key = null; this.beat = -1;
+  this.ground = cv(W, H); this.liquid = cv(W, H); this.still = cv(W, H); this.bloom = cv(W, H); this.light = cv(W, H); this.tint = cv(W, H); this.key = null; this.beat = -1;
   this.pools = P.cells.map(function (ch, i) { return ch === '_' ? i : -1; }).filter(function (i) { return i >= 0; });
 }
 View.prototype.spr = function (k, f) { return this.cache[k] || (this.cache[k] = f()); };
@@ -323,16 +324,24 @@ View.prototype.shatter = function (ch, x, y, dir) {
 };
 View.prototype.act = function (i, ch) { var t = this.acts[i]; if (t === undefined) return 1; var k = (this.now - t) / LASTS[ch]; if (k >= 1 || k < 0) { delete this.acts[i]; return 1; } return k; };
 
+// Everything flat, put together 12 times a second at most and copied once a frame: floor, far background, liquid, crust, watched ground.
+View.prototype.floor = function (ms) {
+  var P = this.P, me = this, kind = this.kind, still = this.calm, beat = Math.floor(ms / 83), bk = this.baked.back, W = this.ground.width, H = this.ground.height, wet = this.pour.length || this.flows.length;
+  if (this.beat >= 0 && (beat === this.beat || !(wet || bk.length > 1 || this.watched))) return; var fresh = this.beat < 0; this.beat = beat;
+  var g = this.ground.getContext('2d'); g.globalAlpha = 1; g.drawImage(this.base, 0, 0);
+  if (bk.length === 1) g.drawImage(bk[0], 0, 0); else { var ph = still ? 0 : ms / (kind === 'deep' ? 2600 : 900) % bk.length, a0 = ph | 0; g.drawImage(bk[a0], 0, 0); if (ph - a0 > .03) { g.globalAlpha = ph - a0; g.drawImage(bk[(a0 + 1) % bk.length], 0, 0); g.globalAlpha = 1; } }
+  if (wet) { var q = this.liquid.getContext('2d'); if (fresh) q.clearRect(0, 0, W, H); pour(q, P, this.look, ms, kind, this.pour, this.wet); this.flows.forEach(function (f) { current(q, f[0], f[1], f[2], ms, me.look); }); g.drawImage(this.liquid, 0, 0); }
+  this.crusts.forEach(function (i) { g.drawImage(me.spr('c' + i, function () { return crust(i); }), i % P.cols * T, Math.floor(i / P.cols) * T); });
+  if (this.watched) { g.globalAlpha = still ? .27 : .27 + .06 * Math.sin(ms / 300); g.drawImage(this.tint, 0, 0); g.globalAlpha = 1; }
+};
+
 // ---------------------------------------------------------------- one frame
 View.prototype.draw = function (g, ms) {
   var P = this.P, s = this.s, look = this.look, kind = this.kind, me = this, W = P.cols * T, H = P.rows * T, things = [], dt = clamp((ms - this.now) / 1000, 0, .05), still = this.calm, glows = [], dots = [];
+  g.save(); if (this.window) { g.beginPath(); g.rect(this.window[0], 0, this.window[1], H); g.clip(); }     // a phone sees part of the room: leave out the rest
   this.now = ms; if (this.key !== s.mask + '|' + s.flip) this.refresh();
-  g.imageSmoothingEnabled = false; g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.drawImage(this.base, 0, 0);
-  var bk = this.baked.back; if (bk.length === 1) g.drawImage(bk[0], 0, 0); else { var ph = still ? 0 : ms / (kind === 'deep' ? 2600 : 900) % bk.length, a0 = ph | 0; g.drawImage(bk[a0], 0, 0); if (ph - a0 > .03) { g.globalAlpha = ph - a0; g.drawImage(bk[(a0 + 1) % bk.length], 0, 0); g.globalAlpha = 1; } }
-  if (this.pour.length || this.flows.length) { var beat = Math.floor(ms / 83); if (beat !== this.beat) { var q = this.liquid.getContext('2d'); if (this.beat < 0) q.clearRect(0, 0, W, H); this.beat = beat; pour(q, P, look, ms, kind, this.pour, this.wet); this.flows.forEach(function (f) { current(q, f[0], f[1], f[2], ms, look); }); } g.drawImage(this.liquid, 0, 0); }
+  g.imageSmoothingEnabled = false; g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; this.floor(ms); g.drawImage(this.ground, 0, 0);
   if (this.route) { var rt = this.route.tiles, wave = Math.floor(ms / 110); g.fillStyle = this.route.warm ? '#ffb347' : '#fff0b0'; dots = rt.map(function (i, n) { return [i % P.cols * T + 16, Math.floor(i / P.cols) * T + 17, still ? 1 : (n - wave % (rt.length + 5)) === 0 ? 2 : 1]; }); }
-  this.crusts.forEach(function (i) { g.drawImage(me.spr('c' + i, function () { return crust(i); }), i % P.cols * T, Math.floor(i / P.cols) * T); });
-  if (this.watched) { g.globalAlpha = still ? .27 : .27 + .06 * Math.sin(ms / 300); g.drawImage(this.tint, 0, 0); g.globalAlpha = 1; }
   if (!still) this.baked.drips.forEach(function (d) { var t = (ms + d.off) % d.every, f = t / 420; if (f < 1) { g.fillStyle = '#a5daf2'; g.fillRect(d.x, Math.round(d.y0 + (d.y1 - d.y0) * f * f), 1, 2); } else if (t < 1100) { var k = (t - 420) / 680; g.strokeStyle = 'rgba(165,218,242,' + (.6 * (1 - k)).toFixed(2) + ')'; g.lineWidth = 1; g.beginPath(); g.ellipse(d.x + .5, d.y1 + .5, 1 + k * 8, .6 + k * 3.6, 0, 0, TAU); g.stroke(); } });
 
   var h = this.hero || {}, hx = h.x === undefined ? s.at % P.cols * T : Math.round(h.x), hy = h.y === undefined ? Math.floor(s.at / P.cols) * T : Math.round(h.y), idle = Math.floor(ms / 160) % 4, behind = Math.round(hy / T - 1) * P.cols + Math.round(hx / T), over = Math.round(hy / T) * P.cols + Math.round(hx / T);
@@ -375,11 +384,11 @@ View.prototype.draw = function (g, ms) {
   });
 
   // light: ambient colour and pools, multiplied over the picture, then a faint additive bloom
-  var l = this.light.getContext('2d'); l.globalCompositeOperation = 'source-over'; l.drawImage(this.still, 0, 0); l.globalCompositeOperation = 'lighter';
+  var l = this.light.getContext('2d'); l.save(); if (this.window) { l.beginPath(); l.rect(this.window[0], 0, this.window[1], H); l.clip(); } l.globalCompositeOperation = 'source-over'; l.drawImage(this.still, 0, 0); l.globalCompositeOperation = 'lighter';
   this.lamps.forEach(function (q, i) { pool(l, q[0], q[1] + 6, 84 + (still ? 0 : Math.sin(ms / 130 + i * 2) * 3), look.lamp, still ? .1 : .1 + .06 * Math.sin(ms / 170 + i * 5)); });
   this.dim += ((this.lost ? 1 : 0) - this.dim) * Math.min(1, dt * 3); var dim = this.dim, gut = dim < .02 ? 0 : still ? .5 : .45 + .3 * Math.sin(ms / 61) * Math.sin(ms / 143) + .2 * Math.sin(ms / 37);     // a lost room: his lantern gutters
   pool(l, hx + 16, hy + 8, 118 - dim * 44 - dim * gut * 14, dim > .5 ? [120, 134, 190] : look.hero, .85 - dim * (.3 + gut * .25)); if (h.swing > 1) pool(l, hx + 16, hy, 70, [255, 150, 60], .5);
-  g.save(); g.globalCompositeOperation = 'multiply'; g.drawImage(this.light, 0, 0); g.globalCompositeOperation = 'lighter';
+  l.restore(); g.save(); g.globalCompositeOperation = 'multiply'; g.drawImage(this.light, 0, 0); g.globalCompositeOperation = 'lighter';
   if (!this.low) { g.drawImage(this.bloom, 0, 0); pool(g, hx + 16, hy + 8, 82, look.hero, .16); }
   g.globalAlpha = .45; glows.forEach(function (q) { g.drawImage(q[0], q[1], q[2]); });
   if (fr.glow) { g.globalAlpha = .75; g.drawImage(fr.glow, fx, fyy); }        // his eyes and the core of his sword burn through the dark
@@ -402,6 +411,7 @@ View.prototype.draw = function (g, ms) {
   this.beams = this.beams.filter(function (b) { var k = (ms - b.t) / 260; if (k >= 1) return false; var x0 = b.a % P.cols * T + 16, y0 = Math.floor(b.a / P.cols) * T + 6, x1 = b.b % P.cols * T + 16, y1 = Math.floor(b.b / P.cols) * T + 6, w = Math.max(1, Math.round((1 - k) * 5)); g.save(); g.globalCompositeOperation = 'lighter';
     [[kind === 'forge' ? '#ff7a1e' : '#7cff5a', w + 2, .35], ['#ffffff', Math.max(1, w - 2), .8]].forEach(function (q) { g.fillStyle = q[0]; g.globalAlpha = q[2] * (1 - k); g.fillRect(Math.min(x0, x1) - (x0 === x1 ? q[1] / 2 : 0), Math.min(y0, y1) - (y0 === y1 ? q[1] / 2 : 0), x0 === x1 ? q[1] : Math.abs(x1 - x0), y0 === y1 ? q[1] : Math.abs(y1 - y0)); }); g.restore(); return true; });
   this.floats = this.floats.filter(function (f) { var k = (ms - f.t) / 800; if (k >= 1) return false; var x = Math.round(f.x - f.s.length * 3), y = Math.max(2, Math.round(f.y - (1 - (1 - k) * (1 - k)) * 18)); g.globalAlpha = Math.min(1, (1 - k) * 2.5); [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (o) { figures(g, f.s, x + o[0], y + o[1], '#1a0710'); }); figures(g, f.s, x, y, f.c); g.globalAlpha = 1; return true; });
+  g.restore();
 };
 // White flashes come at most three times a second, for everyone. A flash that began goes on; a new one waits its turn.
 View.prototype.blink = function (ms) { if (ms - this.flashed < 90 && ms >= this.flashed) return true; if (ms - this.flashed < 340 && ms >= this.flashed) return false; this.flashed = ms; return true; };

@@ -75,6 +75,16 @@
     UI.name(cur.label); UI.theme(SCENE.LOOK[cur.world.id].page); UI.announce(cur.label); forget(); settle(); cam = camGoal(); if (was !== 'stage') { save(); think(); }
   }
   function restart() { if (mode === 'room') { load(cur); score(); SOUND.play('undo'); } }
+  // From one place to the next: a circle closes on where he was and opens on where he is. 350 ms, and it never holds up a key.
+  var wipe = null;
+  function cut(at, f) {
+    if (still.matches) { f(); return; } var g = document.getElementById('gameCanvas'), pic = document.createElement('canvas'); pic.width = g.width; pic.height = g.height; pic.getContext('2d').drawImage(g, 0, 0); f(); wipe = { t: 0, pic: pic, at: at };
+  }
+  function onScreen() { var h = heroAt(); return { x: (h.x + 16 - (narrow ? cam : 0)) * 2, y: (h.y + 10) * 2 }; }
+  function drawWipe(ctx, dt, w, h) {
+    if (!wipe) return; wipe.t += dt * 1000; var k = wipe.t / 350, shut = k < 0.42, c = shut ? wipe.at : onScreen(), r = Math.hypot(w, h) * (shut ? 1 - k / 0.42 : (k - 0.42) / 0.58); if (k >= 1) { wipe = null; return; }
+    if (shut) ctx.drawImage(wipe.pic, 0, 0); ctx.fillStyle = SCENE.LOOK[cur.world.id].page; ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.arc(c.x, c.y, Math.max(0, r), 0, Math.PI * 2, true); ctx.fill('evenodd');
+  }
   function play(entry, path, was) { mode = 'room'; UI.mode('room'); load(entry, path, was); score(); if (P.boss && !path) speaks(0); document.getElementById('gameCanvas').focus({ preventScroll: true }); }
   function save() { A.store.set('run', { room: cur.id, dirs: s.done ? '' : dirs, easy: runEasy, hinted: hinted && !s.done }); }
 
@@ -368,6 +378,14 @@
     if (cur.world.id === 'deep') P.cells.forEach(function (ch, i) { if ('^v<>'.indexOf(ch) >= 0) water = Math.min(water, Math.abs(i % P.cols - x) + Math.abs(Math.floor(i / P.cols) - y)); });
     SOUND.near = Math.max(0, 1 - water / 6); MUSIC.mood({ pulse: near || fell, drums: vis.hp <= P.hero.hp / 3, lead: got, lost: view.lost });
   }
+  // The first minute: three short words, in the room itself and only when they are needed. Never again once 1.1 is cleared.
+  function prompts() {
+    if (cur.id !== 'w1-1' || cleared('w1-1') || s.done || (anim && s.steps > 1)) { UI.prompt(''); return; }
+    var door = P.cells.indexOf('D'), foe = P.cells.indexOf('1'), near = function (i, n) { return Math.abs(i % P.cols - s.at % P.cols) + Math.abs(Math.floor(i / P.cols) - Math.floor(s.at / P.cols)) <= n; }, shut = !RU.has(P, s.mask, P.bit[door]);
+    function say(text, i) { UI.prompt(text, ((i % P.cols + 0.5) * T - (narrow ? cam : 0)) / (VIEW.cols * T), (Math.floor(i / P.cols) + 1.12) / VIEW.rows); }
+    if (!s.steps) say(A.touch.isCoarse() ? 'Swipe to move, or tap a tile' : 'Move with the arrow keys or WASD', s.at);
+    else if (shut && s.k && near(door, 4)) say('Doors cost a key', door); else if (!shut && !RU.has(P, s.mask, P.bit[foe]) && near(foe, 4)) say('The number is what a fight will cost you', foe + P.cols); else UI.prompt('');
+  }
 
   // ------------------------------------------------------------ the end of a room
   function finish() {
@@ -381,7 +399,7 @@
     if (count(0) === 18 && !was) news.push('Every room is cleared. ' + allStars() + ' of 54 stars.');
     var share = '\u2694\uFE0F Warrior Legends \u00B7 ' + cur.label + ' \u00B7 ' + now.map(function (b) { return b ? '\u2605' : '\u2606'; }).join('') + ' \u00B7 ' + steps + ' steps (par ' + cur.room.par + ')', worlds = WORLDS.filter(function (w) { return cleared(w.rooms[5].id); }).length;
     if (boss) share += '\n\u2694\uFE0F Warrior Legends \u00B7 ' + worlds + (worlds === 1 ? ' world' : ' worlds') + ' cleared \u00B7 ' + allStars() + '/54 \u2605';
-    var buttons = [['Again', function () { play(here); }], ['Copy', function () { A.share.copy(share, 'Copied'); }], ['Map', function () { showMap(to || here); }]]; if (to) buttons.unshift(['Next: ' + to.label.slice(0, 3), function () { play(to); }]);
+    var spot = onScreen(), buttons = [['Again', function () { cut(spot, function () { play(here); }); }], ['Copy', function () { A.share.copy(share, 'Copied'); }], ['Map', function () { showMap(to || here); }]]; if (to) buttons.unshift(['Next: ' + to.label.slice(0, 3), function () { cut(spot, function () { play(to); }); }]);
     mode = 'result'; kept.forEach(function (b, i) { if (b && knowsPar()) setTimeout(function () { if (mode === 'result') SOUND.play('star', i); }, 250 + i * 220); }); totals(); UI.result({ label: cur.label, buttons: buttons, onBack: function () { showMap(to || here); }, lines: news,
       stars: knowsPar() ? [{ on: kept[0], text: 'Cleared' }, { on: kept[1], text: par && hinted && !kept[1] ? 'Par, but with a hint' : 'Par ' + cur.room.par + ', no hint' }, { on: kept[2], text: 'With the relic' }] : null,
       steps: steps + ' steps' + (was && was.best ? steps < was.best ? '. Your best was ' + was.best : '. Your best is ' + book.rooms[id].best : ''), gear: boss && !was && cur.ix < 2 ? ART.hero({ face: 'side', cape: ART.CAPES[book.cloak], gear: cur.ix + 1 }) : null, relic: gem ? { pic: ART.relic(id), name: RELICS[id][0], line: RELICS[id][1] } : null }); UI.announce('Room cleared in ' + steps + ' steps');
@@ -409,7 +427,7 @@
     function turn(n) { return function () { sheet = n; pick = 0; drawSheet(); }; }
     UI.map({ name: w.name, wide: VIEW.cols * T, spots: SCENE.spots(narrow), pick: pick, onBack: showTitle, prev: sheet > 0 ? turn(sheet - 1) : null, next: sheet < 2 ? turn(sheet + 1) : null,
       nodes: list.map(function (e) { var q = stars(e.id).filter(Boolean).length, o = open(e); return { label: e.label.slice(0, 3), open: o, stars: knowsPar() && o, say: (o ? e.label : 'Room ' + e.label.slice(0, 3) + ', locked') + (cleared(e.id) && knowsPar() ? ', ' + q + ' of 3 stars' : '') }; }),
-      onPick: function (n) { pick = n; }, onGo: function (n) { var run = savedRun(), e = list[n]; if (run && run.at === e && run.dirs) play(e, run.dirs, run); else play(e); },
+      onPick: function (n) { pick = n; }, onGo: function (n) { var run = savedRun(), e = list[n], q = SCENE.spots(narrow)[n]; cut({ x: q[0] * 2, y: q[1] * 2 }, function () { if (run && run.at === e && run.dirs) play(e, run.dirs, run); else play(e); }); },
       tell: function (n) {      // a cleared room: its record. An open one: a word about what is in there. A shut one: how to open it
         var e = list[n], b = book.rooms[e.id]; if (shut) return [w.name, DEEPER[sheet]];
         if (!open(e)) { var more = 4 - list.slice(0, 5).filter(function (r) { return cleared(r.id); }).length; return n === 5 ? [e.label, 'Something is waiting. Clear ' + more + ' more ' + (more === 1 ? 'room' : 'rooms') + ' here.'] : ['Not yet', 'Clear ' + list[Math.max(0, n - 2)].label + (n > 1 ? ' or ' + list[n - 1].label : '') + ' to open this.']; }
@@ -458,7 +476,7 @@
   function update(dt) {
     var ms = dt * 1000; if (mode !== 'room') return;
     if (waiting && !anim) { var m = waiting; waiting = null; if (m.id === asked) ASK.answer(m, hear); }
-    var gone = isLost() && !anim; if (gone && !view.lost) SOUND.play('lost'); UI.lost(gone); view.lost = gone; feel(); view.mark = hint && !anim ? hint.i : -1; preview();
+    var gone = isLost() && !anim; if (gone && !view.lost) SOUND.play('lost'); UI.lost(gone); view.lost = gone; feel(); prompts(); view.mark = hint && !anim ? hint.i : -1; preview();
     view.route = hint && hint.level > 1 && !anim ? { tiles: tilesOf(hint.dirs).slice(0, -1) } : plan && plan.tiles ? plan : null;
     if (nudge && (nudge.t += ms) > 110) nudge = null;
     if (hurt > 0) hurt -= ms;
@@ -473,7 +491,7 @@
     var t0 = performance.now(); pad(); SOUND.frame(A.isPaused());
     clock += dt * 1000;
     if (mode === 'map') { ctx.imageSmoothingEnabled = false; bufCtx.clearRect(0, 0, W, H); SCENE.map(bufCtx, VIEW.cols * T, WORLDS[sheet], nodesOf(sheet), pick, clock, still.matches); ctx.drawImage(buf, 0, 0, W * 2, H * 2); return; }
-    view.hero = heroAt(); view.calm = still.matches; view.draw(bufCtx, clock); if (mode === 'title') SCENE.title(bufCtx, narrow ? Math.round(camGoal()) : 0, VIEW.cols * T, clock, still.matches); present(ctx, dt, w, h);
+    view.hero = heroAt(); view.calm = still.matches; view.window = narrow && !zoom && !zoomTo ? [Math.max(0, Math.floor(cam) - 24), VIEW.cols * T + 48] : null; view.draw(bufCtx, clock); if (mode === 'title') SCENE.title(bufCtx, narrow ? Math.round(camGoal()) : 0, VIEW.cols * T, clock, still.matches); present(ctx, dt, w, h); drawWipe(ctx, dt, w, h);
     slow.ms += performance.now() - t0;               // too slow for this machine? do without bloom and half the particles
     if (++slow.n === 60) { slow.last = slow.ms / 60; if (slow.last > 14) view.low = slow.low = true; slow.n = slow.ms = 0; }
   }
