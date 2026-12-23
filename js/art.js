@@ -21,12 +21,13 @@ var L = (function () { var v = [-0.52, -0.68, 0.52], m = Math.hypot(v[0], v[1], 
 var BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 // ---- sprite builder: solid parts, lit from the top left, cut to a 5-step ramp, then outlined
-function Sprite(w, h) { this.w = w; this.h = h; this.p = new Array(w * h); }
+// Pixels drawn while `lit` is true also go to canvas.glow, which the scene adds after the light. `arc` paints a sword trail with no outline.
+function Sprite(w, h) { this.w = w; this.h = h; this.p = new Array(w * h); this.e = []; this.trail = []; this.lit = false; }
 Sprite.prototype = {
   put: function (x, y, rmp, lum) {
     x |= 0; y |= 0; if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
     var d = (BAYER[y & 3][x & 3] / 16 - 0.5) * 0.35;
-    var i = Math.max(0, Math.min(4, Math.round(lum * 4 + d))); this.p[y * this.w + x] = rmp[i];
+    var i = Math.max(0, Math.min(4, Math.round(lum * 4 + d))); this.p[y * this.w + x] = rmp[i]; this.e[y * this.w + x] = this.lit;
   },
   ball: function (cx, cy, rx, ry, rmp, gain) {
     for (var y = Math.floor(cy - ry); y <= cy + ry; y++) for (var x = Math.floor(cx - rx); x <= cx + rx; x++) {
@@ -50,30 +51,46 @@ Sprite.prototype = {
       for (var k = 0; k + 1 < xs.length; k += 2) for (var x = Math.round(xs[k]); x < Math.round(xs[k + 1]); x++) { var u = xs[k + 1] - xs[k] || 1; this.put(x, y, rmp, l0 + (l1 - l0) * (y - a) / (b - a || 1) - 0.22 * ((x - xs[k]) / u - 0.4)); }
     } return this;
   },
-  dot: function (x, y, c, w, h) { for (var j = 0; j < (h || 1); j++) for (var i = 0; i < (w || 1); i++) this.p[(y + j | 0) * this.w + (x + i | 0)] = typeof c === 'string' ? hex(c) : c; return this; },
+  dot: function (x, y, c, w, h) { for (var j = 0; j < (h || 1); j++) for (var i = 0; i < (w || 1); i++) { var n = (y + j | 0) * this.w + (x + i | 0); this.p[n] = typeof c === 'string' ? hex(c) : c; this.e[n] = this.lit; } return this; },
+  map: function (x, y, rows, f) {          // hand-placed pixels: f(char) gives [colour, lit]
+    for (var r = 0; r < rows.length; r++) for (var k = 0; k < rows[r].length; k++) if (rows[r][k] !== '.') { var q = f(rows[r][k]), n = (y + r) * this.w + x + k; this.p[n] = q[0]; this.e[n] = !!q[1]; } return this;
+  },
+  arc: function (cx, cy, r, a0, a1, wd) {   // a crescent from a0 to a1 degrees: thin and broken at its tail, thick and hot at the blade
+    for (var y = 0; y < this.h; y++) for (var x = 0; x < this.w; x++) {
+      var dx = x + .5 - cx, dy = y + .5 - cy, g = Math.atan2(dy, dx) * 57.296, u; while (g < a0) g += 360; u = (g - a0) / (a1 - a0); if (u > 1) continue;
+      var v = (r - Math.hypot(dx, dy)) / (wd * Math.pow(u, .8)); if (v < 0 || v > 1 || BAYER[y & 3][x & 3] / 16 > u * 2.1 * (1 - v * .6)) continue;
+      this.trail[y * this.w + x] = K.emberL[Math.max(0, Math.min(4, Math.round((u * .9 + .25 - v * .55) * 4)))];
+    } return this;
+  },
   render: function (outline) {
     var c = document.createElement('canvas'); c.width = this.w; c.height = this.h; var g = c.getContext('2d'), im = g.createImageData(this.w, this.h), o = hex(outline || '#0b0a14');
     for (var y = 0; y < this.h; y++) for (var x = 0; x < this.w; x++) {
       var i = y * this.w + x, q = this.p[i];
       if (!q && ((x && this.p[i - 1]) || (x < this.w - 1 && this.p[i + 1]) || (y && this.p[i - this.w]) || (y < this.h - 1 && this.p[i + this.w]))) q = o;
       if (q) { im.data[i * 4] = q[0]; im.data[i * 4 + 1] = q[1]; im.data[i * 4 + 2] = q[2]; im.data[i * 4 + 3] = 255; }
-    } g.putImageData(im, 0, 0); return c;
+    } g.putImageData(im, 0, 0);
+    if (this.trail.length || this.e.indexOf(true) >= 0) {
+      var u = document.createElement('canvas'), k = u.getContext('2d'), m = g.createImageData(this.w, this.h); u.width = c.width; u.height = c.height;
+      for (i = 0; i < this.p.length; i++) { q = this.p[i] ? this.e[i] && this.p[i] : this.trail[i]; if (q) { m.data[i * 4] = q[0]; m.data[i * 4 + 1] = q[1]; m.data[i * 4 + 2] = q[2]; m.data[i * 4 + 3] = 255; if (!im.data[i * 4 + 3]) { im.data.set([q[0], q[1], q[2], 255], i * 4); } } }
+      k.putImageData(m, 0, 0); c.glow = u; g.putImageData(im, 0, 0);
+    } return c;
   }
 };
 
 // ---- the hero. Drawn in a 72x60 space, then scaled to 0.86 so his helm does not hide the tile above him.
-// Sprite is 62x56; the point between his feet is at (HERO.x, HERO.y).
-var HERO = { x: 25, y: 53, k: 0.86 };
-function Figure() { Sprite.call(this, 62, 56); }
+// His standing body fills 62x56; the sprite is 92x84 so that a full swing fits. The point between his feet is at (HERO.x, HERO.y).
+var HERO = { x: 42, y: 75, k: 0.86 };
+function Figure() { Sprite.call(this, 92, 84); }
 Figure.prototype = Object.create(Sprite.prototype);
-Figure.prototype.fx = function (x) { return x * HERO.k + 1; }; Figure.prototype.fy = function (y) { return y * HERO.k + 4; };
+Figure.prototype.fx = function (x) { return x * HERO.k + 18; }; Figure.prototype.fy = function (y) { return y * HERO.k + 26; };
 Figure.prototype.ball = function (x, y, rx, ry, r, g) { return Sprite.prototype.ball.call(this, this.fx(x), this.fy(y), rx * HERO.k, ry * HERO.k, r, g); };
 Figure.prototype.limb = function (x, y, a, u, v, b, r, g) { return Sprite.prototype.limb.call(this, this.fx(x), this.fy(y), Math.max(0.75, a * HERO.k), this.fx(u), this.fy(v), Math.max(0.75, b * HERO.k), r, g); };
 Figure.prototype.poly = function (p, r, a, b) { var t = this; return Sprite.prototype.poly.call(this, p.map(function (q) { return [t.fx(q[0]), t.fy(q[1])]; }), r, a, b); };
+Figure.prototype.arc = function (x, y, r, a, b, w) { return Sprite.prototype.arc.call(this, this.fx(x), this.fy(y), r * HERO.k, a, b, w * HERO.k); };
 Figure.prototype.dot = function (x, y, c, w, h) { return Sprite.prototype.dot.call(this, Math.round(this.fx(x)), Math.round(this.fy(y)), c, w, h); };
 var K = {
  black:ramp('#0d0e18','#1c2033','#333a56','#5d6990','#c4d4f2'), blood:ramp('#3d0a1c','#741428','#b0222f','#e2473c','#ff9a6a'),
- emberL:ramp('#a82a10','#f06a14','#ffb02e','#ffe27a','#fffbe0'), ice:ramp('#0c5a8c','#1fa0d8','#5fe0ff','#b8f6ff','#ffffff'),
+ emberW:ramp('#ff8a1e','#ffc24a','#fff0a0','#ffffff','#ffffff'), emberL:ramp('#a82a10','#f06a14','#ffb02e','#ffe27a','#fffbe0'), ice:ramp('#0c5a8c','#1fa0d8','#5fe0ff','#b8f6ff','#ffffff'),
  night:ramp('#101a2c','#1c2f48','#2f4d6b','#4f7d98','#a4d6dd'), fur:ramp('#2a2026','#54424a','#86706e','#bba598','#f0e2cf'),
  silver:ramp('#2a3150','#566488','#8fa0c0','#c9d6ea','#ffffff'), gold:ramp('#5a2f16','#a06420','#dd9f38','#ffd86e','#fff6c4'), blue:ramp('#101c4a','#1c3a8c','#2f66d0','#5fa0ff','#c0e4ff'),
  hood:ramp('#120f26','#221d42','#3a3168','#5f529c','#a99be4')};
@@ -82,33 +99,124 @@ function legs(s,w,y,m,kn,boot){ s.limb(24,37+y,4,21+w*2.4,47,3.4,m,-.05).limb(21
 function blade(s,x0,y0,x1,y1,wd,met,core){ var dx=x1-x0,dy=y1-y0,l=Math.hypot(dx,dy),nx=-dy/l*wd,ny=dx/l*wd,tx=x1-dx/l*wd*2.2,ty=y1-dy/l*wd*2.2;
  s.poly([[x0+nx,y0+ny],[tx+nx,ty+ny],[x1,y1],[tx,ty],[x0,y0]],met,1.05,.85).poly([[x0-nx,y0-ny],[tx-nx,ty-ny],[x1,y1],[tx,ty],[x0,y0]],met,.62,.42);
  if(core){s.limb(x0+dx*.06,y0+dy*.06,.95,x0+dx*.74,y0+dy*.74,.7,core,.45);} }
-// The Ember Knight: blackened plate, horned helm, burning eyes, greatsword with an ember core. The default hero.
-function emberKnight(a){a=a||{};var cape=a.cape||K.blood;var s=new Figure(),w=Math.sin((a.t||0)*6.283),y=-Math.abs(w)*1.3+(a.b||0),k=a.hit||0,f=Math.sin((a.t||0)*6.283+1)*1.6;
+// The Ember Knight: blackened plate, horned helm, burning eyes, greatsword with an ember core.
+// a = { face: 'down' | 'up' | 'side', walk: true with t = 0..1 through two steps, b: breath, swing: 1 raise, 2 strike, 3 follow through,
+//       pose: 'hurt' | 'win', relic: true, cape: a ramp, gear: 0..2 }. Side faces right; the scene mirrors it for left.
+// Every view shares one skeleton: hips at y 37, shoulders at 20, helm 2 to 20, boots at 55, and the same wide stance.
+function limbs(s,p,r0,r1,r2,m,g){ s.limb(p[0],p[1],r0,p[2],p[3],r1,m,g).limb(p[2],p[3],r1,p[4],p[5],r2,m,(g||0)+.05); }
+function boot(s,x,y,m,g){ s.ball(x,y,4.7,2.7,m,.05+(g||0)); }
+function legFront(s,side,up,m,kn){ var d=side<0?-1:1,hx=28+d*4,k=28+d*7.2,ft=28+d*8.6; up=up||0;
+ s.limb(hx,37,4,k+d*up*.3,47-up*.7,3.4,m,-.05).limb(k+d*up*.3,47-up*.7,3.2,ft,54-up,2.8,m,.02).ball(k+d*up*.3,46.6-up*.7,3.3,3.2,kn,.12).ball(28+d*9.6,55.4-up,4.6,2.6+up*.12,m,.05); }
+function sword(s,h,tip,c,wide){ var dx=tip[0]-h[0],dy=tip[1]-h[1],l=Math.hypot(dx,dy),ux=dx/l,uy=dy/l,gx=-uy,gy=ux; s.lit=false;
+ blade(s,h[0]+ux*2,h[1]+uy*2,tip[0],tip[1],wide||3.7,R.steel,null); s.lit=true;
+ s.limb(h[0]+ux*4,h[1]+uy*4,c.gear>1?1.35:.95,h[0]+dx*.76,h[1]+dy*.76,c.gear>1?1:.7,c.gear>1?K.emberW:K.emberL,.45); s.lit=false;
+ s.limb(h[0]+ux*2.6-gx*5.6,h[1]+uy*2.6-gy*5.6,1.5,h[0]+ux*2.6+gx*5.6,h[1]+uy*2.6+gy*5.6,1.5,R.brass,.15).limb(h[0],h[1],1.3,h[0]-ux*6.6,h[1]-uy*6.6,1.2,R.leather,.1).ball(h[0]-ux*8,h[1]-uy*8,1.8,1.8,R.brass,.15); }
+function horns(s,x,y){ s.limb(x-6,y+8,2.4,x-11,y+5,1.9,R.bone,-.05).limb(x-11,y+5,1.9,x-12,y+.6,.7,R.bone,.05).limb(x+6,y+8,2.4,x+11,y+5,1.9,R.bone,-.05).limb(x+11,y+5,1.9,x+12,y+.6,.7,R.bone,.05); }
+function shoulders(s,y,c,back){ var t=c.gear>0?K.gold:R.brass,r=c.gear>0?1.15:.8,q=back?-.08:0;
+ s.poly([[7,20+y],[14,14+y],[22,17+y],[21,25+y],[12,27+y]],K.black,1+q,.35).poly([[49,20+y],[42,14+y],[34,17+y],[35,25+y],[44,27+y]],K.black,.85+q,.3);
+ s.limb(9,19.4+y,r,20,16.4+y,r,t,.3).limb(47,19.4+y,r,36,16.4+y,r,t,.3).limb(11,24+y,.7,20,22.6+y,.7,K.black,.5).limb(45,24+y,.7,36,22.6+y,.7,K.black,.3); }
+
+function knightFront(s,a,c){ var ph=(a.t||0)*6.283,L=a.walk?Math.sin(ph):0,sw=a.swing||0,hurt=a.pose==='hurt',win=a.pose==='win',cape=c.cape;
+ var y=-Math.abs(L)*1.3+(a.b||0)+(hurt?2:0)+(sw===2?1.6:0)+(sw===1?-.8:0),f=Math.sin(ph+1)*1.6,g=a.walk?Math.cos(ph)*1.1:0,q=sw===3?-1.5:sw===1?1.2:0,hx=28+q+(hurt?-1.6:0),hy=y+(hurt?1.4:0);
  // torn cape, streaming to the left
- s.poly([[17,18+y],[38,18+y],[41,36],[37,51],[33,45],[28,54],[23,46],[16,53+f*.4],[13,46],[6,50+f],[11,34]],cape,.5,.08);
- legs(s,w,y,K.black,K.black,K.black);
- s.poly([[23,34+y],[33,34+y],[34,45+y],[28,49+y],[22,45+y]],cape,.8,.4);
- s.poly([[17,20+y],[39,20+y],[35.5,33+y],[34,38+y],[22,38+y],[20.5,33+y]],K.black,.72,.3);
- s.poly([[20,20.5+y],[27.4,20.5+y],[27.4,30+y],[22.5,28+y]],K.black,.95,.55).poly([[28.6,20.5+y],[36,20.5+y],[33.5,28+y],[28.6,30+y]],K.black,.78,.42);
- s.poly([[28,22+y],[30.4,25+y],[28,29+y],[25.6,25+y]],K.emberL,1,.7);
+ var out=sw>1?5:hurt?-3:0; s.poly([[17,18+y],[38,18+y],[41+out*.5,36],[37+out,51-out*.4],[33+out*.6,45],[28+out*.5,54-Math.abs(out)*.4],[23,46],[16-out*.3,53+f*.4],[13,46],[6+hurt*4-g,50+f],[11,34]],cape,.5,.08);
+ legFront(s,-1,Math.max(0,L)*4.4,K.black,c.gear>0?K.gold:K.black); legFront(s,1,Math.max(0,-L)*4.4,K.black,c.gear>0?K.gold:K.black);
+ s.poly([[23,34+y],[33,34+y],[34-g,45+y],[28-g,49+y],[22-g,45+y]],cape,.8,.4);
+ s.poly([[17+q,20+y],[39+q,20+y],[35.5,33+y],[34,38+y],[22,38+y],[20.5,33+y]],K.black,.72,.3);
+ s.poly([[20+q,20.5+y],[27.4+q,20.5+y],[27.4+q*.5,30+y],[22.5,28+y]],K.black,.95,.55).poly([[28.6+q,20.5+y],[36+q,20.5+y],[33.5,28+y],[28.6+q*.5,30+y]],K.black,.78,.42);
+ if(c.gear>0) s.limb(21+q,21.4+y,.8,27.6+q*.5,30.6+y,.8,K.gold,.3).limb(35+q,21.4+y,.8,28.4+q*.5,30.6+y,.8,K.gold,.15);
+ s.lit=true; s.poly([[28+q,22+y],[30.4+q,25+y],[28+q,29+y],[25.6+q,25+y]],K.emberL,1,.7); s.lit=false;
  s.poly([[21,34+y],[35,34+y],[35,36.6+y],[21,36.6+y]],R.leather,.7,.4).dot(26,34+y,hex('#f0c25e'),4,3);
- // left arm
- s.limb(15,23+y,3.6,12,32+y,3,K.black).limb(12,32+y,3,15,39+y,2.8,K.black,.08).ball(15.2,40+y,2.8,2.8,R.leather,.1);
- // sword arm + greatsword
- var hx=46+k*3,hy=36+y-k*5; blade(s,hx,hy-2,hx+15+k*9,3+y+k*24,3.7,R.steel,K.emberL); s.limb(hx-4,hy-4.6,1.5,hx+7,hy+.4,1.5,R.brass,.15).limb(hx,hy,1.3,hx-3.6,hy+7,1.2,R.leather,.1).ball(hx-4.2,hy+8.4,1.8,1.8,R.brass,.15);
- s.limb(41,23+y,3.6,45,30+y,3,K.black).limb(45,30+y,3,hx-1,hy+2,2.8,K.black,.08).ball(hx-1,hy+2.6,2.9,2.7,R.leather,.12);
- // layered, pointed pauldrons
- s.poly([[7,20+y],[14,14+y],[22,17+y],[21,25+y],[12,27+y]],K.black,1,.35).poly([[49,20+y],[42,14+y],[34,17+y],[35,25+y],[44,27+y]],K.black,.85,.3);
- s.limb(9,19.4+y,.8,20,16.4+y,.8,R.brass,.3).limb(47,19.4+y,.8,36,16.4+y,.8,R.brass,.3).limb(11,24+y,.7,20,22.6+y,.7,K.black,.5).limb(45,24+y,.7,36,22.6+y,.7,K.black,.3);
- // collar scarf
- s.limb(21,18+y,2.4,35,18+y,2.4,cape,.1);
- // helm: narrow, swept fins, burning slit
- s.limb(22,8+y,2.4,17,5+y,1.9,R.bone,-.05).limb(17,5+y,1.9,16,0.6+y,.7,R.bone,.05).limb(34,8+y,2.4,39,5+y,1.9,R.bone,-.05).limb(39,5+y,1.9,40,0.6+y,.7,R.bone,.05);
- s.ball(28,9.6+y,7.4,7.6,K.black,.1).poly([[21,10+y],[35,10+y],[33,17+y],[28,20.4+y],[23,17+y]],K.black,.8,.35);
- s.poly([[27,1.4+y],[29,1.4+y],[29.4,9+y],[28,11+y],[26.6,9+y]],K.black,1.2,.8);
- s.poly([[21.6,9+y],[27.4,11.6+y],[27.4,13.4+y],[22.4,11.8+y]],K.emberL,1,.8).poly([[34.4,9+y],[28.6,11.6+y],[28.6,13.4+y],[33.6,11.8+y]],K.emberL,1,.8);
- s.dot(28,14+y,hex('#12131f'),1,5).dot(25,15+y,hex('#12131f'),1,2).dot(31,15+y,hex('#12131f'),1,2);
- return s.render('#07070f');}
+ // the free arm, then the sword arm: shoulder, elbow, hand
+ var arm=win&&a.relic?[15,21,8.6,14,10.4,4]:hurt?[14,23,8,29,6,35]:sw===2?[15,23,9,29,12,35]:sw===3?[15,23,13,31,19,37]:[15,23,12,32,15,39];
+ if(!(win&&a.relic)) { limbs(s,[arm[0],arm[1]+y,arm[2],arm[3]+y,arm[4],arm[5]+y],3.6,3,2.8,K.black); s.ball(arm[4]+.2,arm[5]+1+y,2.8,2.8,R.leather,.1); }
+ var H=win&&!a.relic?[[48,16],[45,7],[49,-24]]:win?[[46,31],[47,37],[59,63]]:hurt?[[47,31],[51,37],[69,55]]:sw===1?[[49,21],[45,11],[62,-14]]:sw===2?[[44,32],[35,38],[24,64]]:sw===3?[[39,32],[24,38],[-3,52]]:[[45,30],[46,36],[61,5]], h=[H[1][0]-g*.6,H[1][1]+y], tip=[H[2][0]-g*.6,H[2][1]+y];
+ if(sw===2) s.arc(37,24+y,37,-80,118,12); if(sw===3) s.arc(34,24+y,37,20,150,6);
+ var up=sw===1||(win&&!a.relic); if(!up) { sword(s,h,tip,c,sw===2?4.3:0); }
+ limbs(s,[41+q,23+y,H[0][0],H[0][1]+y,h[0]-1,h[1]+1],3.6,3,2.8,K.black); if(up) sword(s,h,tip,c); s.ball(h[0]-.8,h[1]+.8,2.9,2.7,R.leather,.12);
+ shoulders(s,y+(q?0:0),c);
+ if(win&&a.relic){ limbs(s,[arm[0],arm[1]+y,arm[2],arm[3]+y,arm[4],arm[5]+y],3.6,3,2.8,K.black); s.ball(arm[4],arm[5]-1+y,2.8,2.8,R.leather,.1); }
+ s.limb(21+q*.6,18+y,2.4,35+q*.6,18+y,2.4,cape,.1);
+ // helm: narrow, swept fin, burning slit
+ horns(s,hx,hy); s.ball(hx,9.6+hy,7.4,7.6,K.black,.1).poly([[hx-7,10+hy],[hx+7,10+hy],[hx+5,17+hy],[hx,20.4+hy],[hx-5,17+hy]],K.black,.8,.35);
+ s.poly([[hx-1,1.4+hy],[hx+1,1.4+hy],[hx+1.4,9+hy],[hx,11+hy],[hx-1.4,9+hy]],c.gear>0?K.gold:K.black,1.2,.8); s.lit=true;
+ var e=hurt?.45:1; s.poly([[hx-6.4,9+hy],[hx-.6,11.6+hy],[hx-.6,13.4+hy],[hx-5.6,11.8+hy]],K.emberL,e,e-.2).poly([[hx+6.4,9+hy],[hx+.6,11.6+hy],[hx+.6,13.4+hy],[hx+5.6,11.8+hy]],K.emberL,e,e-.2); s.lit=false;
+ s.dot(hx,14+hy,hex('#12131f'),1,5).dot(hx-3,15+hy,hex('#12131f'),1,2).dot(hx+3,15+hy,hex('#12131f'),1,2); }
+
+function knightBack(s,a,c){ var ph=(a.t||0)*6.283,L=a.walk?Math.sin(ph):0,sw=a.swing||0,hurt=a.pose==='hurt',cape=c.cape;
+ var y=-Math.abs(L)*1.3+(a.b||0)+(hurt?2:0)+(sw===2?-1.2:0),f=Math.sin(ph+1)*1.6,g=a.walk?Math.cos(ph)*1.1:0,hy=y+(hurt?1:0),hx=28+(hurt?1.6:0);
+ // seen from behind, the sword arm is on the left
+ var H=hurt?[[9,31],[5,37],[-13,54]]:sw===1?[[9,30],[8,37],[-8,60]]:sw===2?[[13,13],[19,4],[31,-25]]:sw===3?[[44,17],[46,9],[66,-9]]:[[11,30],[10,36],[-5,5]], h=[H[1][0]+g*.6,H[1][1]+y], tip=[H[2][0]+g*.6,H[2][1]+y];
+ if(sw===2) s.arc(28,14+y,38,140,288,12); if(sw===3) s.arc(28,14+y,38,200,322,6);
+ var S=sw===3?41:15; sword(s,h,tip,c); limbs(s,[S,22+y,H[0][0],H[0][1]+y,h[0]+(sw===3?-1:1),h[1]+1],3.6,3,2.8,K.black); s.ball(h[0]+.6,h[1]+.8,2.9,2.7,R.leather,.12);
+ legFront(s,1,Math.max(0,L)*4.4,K.black,K.black); legFront(s,-1,Math.max(0,-L)*4.4,K.black,K.black);
+ if(sw===3) limbs(s,[15,23+y,11,31+y,14,38+y],3.6,3,2.8,K.black); else { limbs(s,[41,23+y,44,32+y,41,39+y],3.6,3,2.8,K.black); s.ball(40.8,40+y,2.8,2.8,R.leather,.1); }
+ s.poly([[17,20+y],[39,20+y],[35.5,33+y],[35,40+y],[21,40+y],[20.5,33+y]],K.black,.6,.25);
+ // the cape: heavy folds, torn hem, wide enough to own the view and short enough to show the stance
+ var o=sw?3:0; s.poly([[18,18.5+y],[38,18.5+y],[41,30+y],[44+o+g,42],[46+o+g,50+f],[41+g,46.5],[38.5+g,52.5],[34+g,47],[30+g,54+f*.4],[26+g,47.5],[21.5+g,53],[18+g,46.5],[12+g-o,50-f],[13+g-o,41],[15.5,30+y]],cape,.82,.2);
+ [[21,22,17,45],[27,23,25.6,46],[35,22,39.5,46]].forEach(function(q){ s.limb(q[0],q[1]+y,.6,q[2]+g,q[3],1.5,cape,-.42); });
+ [[23.6,22,21,46],[31,23,31.6,46],[37,24,42.4,45]].forEach(function(q){ s.limb(q[0],q[1]+y,.6,q[2]+g,q[3],.8,cape,.2); });
+ shoulders(s,y,c,true);
+ s.limb(20.5,18.4+y,2.6,35.5,18.4+y,2.6,cape,.16).ball(20,19+y,1.9,1.9,c.gear>0?K.gold:R.brass,.2).ball(36,19+y,1.9,1.9,c.gear>0?K.gold:R.brass,.2);
+ // helm from behind: neck guard, plate seams, the fin running all the way down
+ horns(s,hx,hy); s.ball(hx,9.6+hy,7.4,7.6,K.black,.06).poly([[hx-7.2,10+hy],[hx+7.2,10+hy],[hx+6.4,16+hy],[hx,19+hy],[hx-6.4,16+hy]],K.black,.68,.3);
+ s.limb(hx-6.4,12.6+hy,.5,hx+6.4,12.6+hy,.5,K.black,-.3).limb(hx-5.6,15.6+hy,.5,hx+5.6,15.6+hy,.5,K.black,-.3);
+ s.poly([[hx-1.1,1+hy],[hx+1.1,1+hy],[hx+1.6,13+hy],[hx,17.6+hy],[hx-1.6,13+hy]],c.gear>0?K.gold:K.black,1.2,.7); }
+
+// His helm seen from the side, pixel by pixel. 0-4 plate, a-e horn, f g crest, B o ring, E F fire.
+var HELM = [
+ '......e..........',
+ '.....ee......d...',
+ '....dee.....dc...',
+ '...cde..ffffcb...',
+ '..ccde.g3344ff...',
+ '..cdd2334443322g.',
+ '..cddd2334433322.',
+ '..bccddc33433322.',
+ '...bbccddB333222.',
+ '...2.abbcoB322222',
+ '...22331oo2F00000',
+ '...2233322FEE0002',
+ '...12233220FEEE02',
+ '...12233221000EF2',
+ '....1223322110002',
+ '....1122332111013',
+ '.....112233210112',
+ '.....111223321012',
+ '......1112233211.',
+ '........1122331..',
+ '..........1122...'];
+function knightSide(s,a,c){ var ph=(a.t||0)*6.283,sw=a.swing||0,hurt=a.pose==='hurt',cape=c.cape,w=a.walk;
+ var y=(w?-Math.abs(Math.sin(ph))*1.4:0)+(a.b||0)+(hurt?1.6:0)+(sw===2?2:sw===3?2.6:0),f=Math.sin(ph+1)*1.8,q=(w?1.2:0)+(sw===1?-2.6:sw===2?4.5:sw===3?4:0)+(hurt?-3.2:0),hx=27.6+q*1.25,hy=y+(hurt?.8:0),trim=c.gear>0?K.gold:R.brass;
+ function foot(p){ return w?[28-9.2*Math.cos(p),54-Math.max(0,Math.sin(p))*5]:null; }
+ function leg(ft,g){ var up=54-ft[1],kx=(28+ft[0])/2+2.6+up*.9,ky=46.2-up*.55; s.limb(28+q*.3,37+y*.6,4,kx,ky,3.4,K.black,g-.05).limb(kx,ky,3.2,ft[0],ft[1],2.8,K.black,g+.02).ball(kx+.3,ky,3.3,3.2,c.gear>0?K.gold:K.black,g+.12).poly([[ft[0]-3.2,ft[1]-1],[ft[0]+2,ft[1]-1.4],[ft[0]+7.4,ft[1]+1.4],[ft[0]+7.4,ft[1]+3.6],[ft[0]-3.4,ft[1]+3.6]],K.black,.7+g,.35+g); }
+ var far=foot(ph+Math.PI)||(sw>1?[41,54]:sw===1?[35,54]:[36,54]),near=foot(ph)||(sw>1?[15,54]:sw===1?[17,54]:[19,54]);
+ // cape, streaming out behind him
+ var o=(w?4:0)+(sw>1?7:0)-(hurt?7:0),lf=(w?3:0)+(sw>1?6:0); s.poly([[20+q,18+y],[31+q,18+y],[28,36+y],[24,47-lf*.4],[19.5-o*.4,43.5-lf*.6],[15-o*.6,52-lf],[11-o*.8,45-lf],[4-o,50+f-lf*1.3],[5-o*.8,40-lf*.8],[12-o*.3+q*.5,27+y]],cape,.62,.1);
+ s.limb(21+q,22+y,.6,13-o*.6,45-lf,1.3,cape,-.38).limb(24+q,22+y,.6,20-o*.3,42-lf*.6,.8,cape,.14);
+ leg(far,-.2);
+ // far arm and far pauldron
+ var FA=hurt?[39,28,44,24]:sw===1?[40,26,45,30]:sw===2?[30,31,25,35]:sw===3?[31,31,25,34]:[36.5,31,37,37.5]; limbs(s,[33+q,23+y,FA[0]+q,FA[1]+y,FA[2]+q,FA[3]+y],3.3,2.8,2.5,K.black,-.2); s.ball(FA[2]+.8+q,FA[3]+.6+y,2.6,2.6,R.leather,-.05);
+ s.poly([[31+q,16+y],[38.5+q,16.6+y],[42+q,21+y],[36+q,25.4+y],[31+q,24+y]],K.black,.62,.22).limb(33+q,16.6+y,.7,40.4+q,19.6+y,.7,trim,.05);
+ leg(near,0);
+ s.poly([[24.5,34+y],[33.5,34+y],[35.5+(w?1:0),44+y],[31,48+y],[25,44+y]],cape,.85,.4);
+ // body in profile: deep chest, narrow waist
+ s.poly([[20+q,20+y],[35+q,19.6+y],[37.4+q,25+y],[34.6+q*.5,32+y],[33.6,38+y],[23,38+y],[22+q*.4,32+y]],K.black,.74,.3).poly([[27.6+q,20.4+y],[34.6+q,20.4+y],[36.4+q,25+y],[34+q*.7,29.6+y],[28.4+q*.7,30+y]],K.black,.98,.5);
+ if(c.gear>0) s.limb(28.4+q,30+y,.8,35+q,28.6+y,.8,K.gold,.2);
+ s.lit=true; s.poly([[34.2+q,22+y],[36.2+q,25+y],[34+q,28+y],[32.6+q,25+y]],K.emberL,1,.7); s.lit=false;
+ s.poly([[22.4,34+y],[34,34+y],[34,36.6+y],[22.4,36.6+y]],R.leather,.7,.4).dot(30,34+y,hex('#f0c25e'),4,3);
+ s.limb(23+q,18+y,2.4,33.6+q,18.2+y,2.4,cape,.1);
+ // helm in profile
+ s.lit=false; s.map(Math.round(s.fx(hx))-9,Math.round(s.fy(19.6+hy))-HELM.length+1,HELM,function(ch){ return ch==='E'?[K.emberL[hurt?1:3],1]:ch==='F'?[K.emberL[hurt?0:2],1]:ch==='f'?[c.gear>0?K.gold[3]:K.black[4]]:ch==='g'?[c.gear>0?K.gold[2]:K.black[3]]:ch==='B'?[trim[3]]:ch==='o'?[trim[2]]:ch>='a'?[R.bone['abcde'.indexOf(ch)]]:[K.black[+ch]]; });
+ // sword arm, nearest to us
+ var H=hurt?[[20,30],[22,38],[5,57]]:sw===1?[[17,16],[18,6],[1,-16]]:sw===2?[[37,25],[45,28],[74,33]]:sw===3?[[33,33],[41,39],[63,57]]:[[27,32.5],[37.5,35.6],[59,8.6]], g=w?Math.cos(ph)*1.6:0, h=[H[1][0]+q+g,H[1][1]+y], tip=[H[2][0]+q+g,H[2][1]+y];
+ if(sw===2) s.arc(30+q,24+y,42,-132,12,13); if(sw===3) s.arc(30+q,24+y,41,-60,48,6.5);
+ sword(s,h,tip,c); limbs(s,[25.6+q,23+y,H[0][0]+q+g*.5,H[0][1]+y,h[0]-1,h[1]+.8],3.7,3.1,2.8,K.black,.04); s.ball(h[0]-.6,h[1]+.8,3,2.8,R.leather,.14);
+ s.poly([[14.6+q,21+y],[21+q,13.6+y],[30.6+q,16+y],[31.4+q,24.6+y],[20+q,28+y]],K.black,1,.34).limb(17+q,19.6+y,c.gear>0?1.15:.8,29+q,16.4+y,c.gear>0?1.15:.8,trim,.3).limb(18.4+q,25+y,.7,30+q,22+y,.7,K.black,.5); }
+
+function emberKnight(a){ a=a||{}; var s=new Figure(),c={cape:a.cape||K.blood,gear:a.gear||0}; (a.face==='up'?knightBack:a.face==='side'?knightSide:knightFront)(s,a,c);
+ if(a.pose==='win'&&a.relic){ var g=item('R'),x=Math.round(s.fx(10.4))-12,y=Math.round(s.fy(2+(a.b||0)))-25,cv=s.render('#07070f'); cv.getContext('2d').drawImage(g,x,y); cv.relic=[x+12,y+12]; return cv; }
+ return s.render('#07070f'); }
 // The Shade: hood, streaming scarf, twin frost sabres.
 function shade(a){a=a||{};var s=new Figure(),w=Math.sin((a.t||0)*6.283),y=-Math.abs(w)*1.3,k=a.hit||0,f=Math.sin((a.t||0)*6.283+1)*1.8;
  s.poly([[18,18+y],[38,18+y],[43,38],[45,51],[38,47],[33,54],[27,48],[20,53],[11,51],[13,36]],K.hood,.42,.06);
@@ -280,5 +388,5 @@ function item(k) {
   if (k === 'R') s.poly([[12, 1], [20, 8], [17, 19], [12, 23], [7, 19], [4, 8]], R.violet, 1, .45).poly([[12, 4], [16, 9], [12, 19], [8, 9]], R.violet, 1.25, .8).dot(9, 7, '#ffffff', 2, 2);
   return s.render();
 }
-root.ART = { T: T, R: R, Sprite: Sprite, hex: hex, look: 'ember', hero: hero, HERO: HERO, HEROES: HEROES, item: item, foes: { crypt: [skeleton, knight, wraith], deep: [crab, guard, function (a) { return eye(a, false); }], forge: [imp, golem, function (a) { return eye(a, true); }] }, bosses: { crypt: boneKing, deep: warden, forge: titan } };
+root.ART = { T: T, R: R, K: K, Sprite: Sprite, hex: hex, look: 'ember', hero: hero, HERO: HERO, HEROES: HEROES, item: item, foes: { crypt: [skeleton, knight, wraith], deep: [crab, guard, function (a) { return eye(a, false); }], forge: [imp, golem, function (a) { return eye(a, true); }] }, bosses: { crypt: boneKing, deep: warden, forge: titan } };
 })(typeof window !== 'undefined' ? window : globalThis);

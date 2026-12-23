@@ -7,6 +7,8 @@
   'use strict';
   var A = window.Arcade, RU = window.RULES, UI = window.UI, SCENE = window.SCENE, T = 32;
   var STEP_MS = 130, SWEEP_MS = 62;    // one tile on foot; one tile carried by a current
+  var SWING_MS = 300;                  // sword up, down, through
+  var PUSH_MS = 110;                   // a door starts to swing before he steps through
   var HOLD_MS = 180;                   // a press shorter than this is always exactly one step
   var KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
   var LETTER = { up: 'U', down: 'D', left: 'L', right: 'R' }, WORD = { U: 'up', D: 'down', L: 'left', R: 'right' }, ALL = ['up', 'down', 'left', 'right'];
@@ -20,6 +22,7 @@
 
   var cur = null, view = null, P = null, s = null, vis = null, hist = [], dirs = '', clock = 0, leaving = 0;
   var anim = null, buffer = null, travel = [], nudge = null, stuck = null, face = 'down';
+  var stride = 0, hurt = 0, slow = { n: 0, ms: 0, low: false }, still = window.matchMedia('(prefers-reduced-motion: reduce)');
   var cam = 0, zoom = 0, zoomTo = 0;
   var buf = document.createElement('canvas'); buf.width = W; buf.height = H;
   var bufCtx = buf.getContext('2d');
@@ -27,7 +30,7 @@
   // ------------------------------------------------------------ rooms and the saved run
   function find(id) { id = String(id); if (/^\d\.\d$/.test(id)) id = 'w' + id.replace('.', '-'); return ROOMS.filter(function (r) { return r.id === id; })[0]; }
   function load(entry, path) {
-    cur = entry; view = new SCENE.View(cur.ix, cur.room, cur.world); P = view.P; hist = []; dirs = ''; leaving = 0; s = RU.initial(P); face = 'down'; calm();
+    cur = entry; view = new SCENE.View(cur.ix, cur.room, cur.world); P = view.P; view.low = slow.low; hist = []; dirs = ''; leaving = 0; s = RU.initial(P); face = 'down'; calm();
     (path || '').split('').every(function (d) {      // replaying the steps rebuilds the position and every undo
       var o = WORD[d] ? RU.step(P, s, WORD[d]) : {}; if (!o.state || o.state.done) return false;
       hist.push(s); s = o.state; dirs += d; face = WORD[d]; return true;
@@ -49,7 +52,7 @@
     return true;
   }
   function undo() { calm(); if (!hist.length) return; s = hist.pop(); dirs = dirs.slice(0, -1); leaving = 0; UI.hush(); save(); settle(); }
-  function calm() { anim = null; buffer = null; travel = []; nudge = null; stuck = null; }
+  function calm() { if (view) view.acts = {}; hurt = 0; anim = null; buffer = null; travel = []; nudge = null; stuck = null; }
 
   function refuse(o, dir) {
     var ch = P.cells[o.at], why = { locked: ch === 'M' ? 'Needs a moon key' : 'Needs a brass key', armoured: 'Your blade can\u2019t hurt it yet', gaze: 'That step would kill you',
@@ -63,11 +66,16 @@
 
   // ------------------------------------------------------------ showing a step
   function copy(a) { var b = {}; for (var k in a) b[k] = a[k]; return b; }
-  // Events become legs: each move is one leg, and whatever follows it happens on arrival.
+  // Events become legs: each move is one leg, and whatever follows it happens on arrival. A swing or a push comes before its step.
   function script(events) {
-    var legs = [], early = [];
-    events.forEach(function (e) {
-      if (e.t === 'move') { legs.push({ from: e.from, to: e.to, dir: e.dir, ms: legs.length ? SWEEP_MS : STEP_MS, start: early, end: [] }); early = []; }
+    var legs = [], early = [], first = true, opened = null;
+    events.forEach(function (e, n) {
+      if (e.t === 'move') {
+        var fight = events[n + 1] && events[n + 1].t === 'fight' ? [events[n + 1]] : null;
+        if (fight) { legs.push({ from: e.from, to: e.from, dir: e.dir, ms: SWING_MS, swing: true, start: early, hit: fight, end: [] }); early = []; }
+        if (first && /[DM]/.test(P.cells[e.to]) && events[n + 1] && events[n + 1].t === 'take') { legs.push({ from: e.from, to: e.from, dir: e.dir, ms: PUSH_MS, still: true, start: early.concat(events[n + 1]), end: [] }); early = []; opened = events[n + 1]; }
+        legs.push({ from: e.from, to: e.to, dir: e.dir, ms: first ? STEP_MS : SWEEP_MS, swept: !first, start: early, end: [] }); early = []; first = false;
+      } else if (e.t === 'fight' || e === opened) return;            // already played, before the step
       else if (legs.length && e.t !== 'crumble') legs[legs.length - 1].end.push(e); else early.push(e);
     });
     return { legs: legs, i: 0, t: 0 };
@@ -81,16 +89,19 @@
     }
     if (e.t === 'fight' || e.t === 'gaze') vis.hp -= e.cost;
     if (e.t === 'lever') vis.flip = 1 - vis.flip;
-    view.s = vis; UI.hud(vis, cur.room.par);
+    if (e.t === 'gaze') hurt = 240;
+    view.happen(e); view.s = vis; UI.hud(vis, cur.room.par);
   }
   // Moves the animation on by ms. Returns the time left over once it has ended, or -1 while it is still running.
   function advance(ms) {
     while (anim) {
       var leg = anim.legs[anim.i];
-      if (!anim.t) { leg.start.forEach(happen); vis.steps = s.steps; UI.hud(vis, cur.room.par); }
+      if (!anim.t) { face = leg.dir; leg.start.forEach(happen); vis.steps = s.steps; UI.hud(vis, cur.room.par); }
       anim.t += ms;
+      if (leg.hit && anim.t >= leg.ms * 0.4) { leg.hit.forEach(happen); leg.hit = null; }
       if (anim.t < leg.ms) return -1;
-      ms = anim.t - leg.ms; anim.t = 0; vis.at = leg.to; face = leg.dir; leg.end.forEach(happen);
+      ms = anim.t - leg.ms; anim.t = 0; vis.at = leg.to; leg.end.forEach(happen);
+      if (!leg.swing && !leg.still) { stride ^= 1; view.happen({ t: leg.swept ? 'sweep' : 'step', from: leg.to, x: leg.to % P.cols * T, y: Math.floor(leg.to / P.cols) * T }); }
       if (++anim.i >= anim.legs.length) settle();
     }
     return ms;
@@ -98,16 +109,21 @@
   // The picture catches up with the truth.
   function settle() {
     anim = null; vis = s; view.s = s; UI.hud(s, cur.room.par); UI.enable('undo', hist.length > 0);
-    if (s.done && !leaving) { leaving = 700; UI.announce('Room cleared in ' + s.steps + ' steps'); }
+    if (s.done && !leaving) { leaving = 1000; UI.announce('Room cleared in ' + s.steps + ' steps'); }
   }
+  // Where the hero is drawn, and how: { x, y, face, walk, swing, pose, relic, gear }
   function heroAt() {
-    var at = vis.at, x = at % P.cols * T, y = Math.floor(at / P.cols) * T;
+    var h = { face: face, gear: cur.ix }, at = vis.at, x = at % P.cols * T, y = Math.floor(at / P.cols) * T;
     if (anim) {
       var leg = anim.legs[anim.i], k = Math.min(1, anim.t / leg.ms), a = leg.from, b = leg.to;
-      if (anim.legs.length === 1 && !walkingOn()) k = 1 - (1 - k) * (1 - k * 0.35);     // a single step slows as it lands
+      if (leg.swing) { h.swing = k < 0.36 ? 1 : k < 0.66 ? 2 : 3; k = still.matches ? 0 : Math.sin(Math.min(1, k * 1.25) * Math.PI) * 0.3; b = a + RU.DIRS[leg.dir][0] + RU.DIRS[leg.dir][1] * P.cols; }
+      else if (!leg.swept && !leg.still) h.walk = Math.floor((stride + k) * 2) % 4;
+      if (!leg.swing && anim.legs.length === 1 && !walkingOn()) k = 1 - (1 - k) * (1 - k * 0.35);     // a single step slows as it lands
       x = (a % P.cols + (b % P.cols - a % P.cols) * k) * T; y = (Math.floor(a / P.cols) + (Math.floor(b / P.cols) - Math.floor(a / P.cols)) * k) * T;
     } else if (nudge) { var n = Math.sin(nudge.t / 110 * Math.PI) * 2; x += RU.DIRS[nudge.dir][0] * n; y += RU.DIRS[nudge.dir][1] * n; }
-    return { x: x, y: y };
+    if (hurt > 0) h.pose = 'hurt';
+    if (!anim && s.done) { h.pose = 'win'; h.face = 'down'; h.relic = P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit); }
+    h.x = x; h.y = y; return h;
   }
 
   // ------------------------------------------------------------ input: presses, holds, swipes, taps
@@ -192,6 +208,7 @@
   function update(dt) {
     var ms = dt * 1000;
     if (nudge && (nudge.t += ms) > 110) nudge = null;
+    if (hurt > 0) hurt -= ms;
     if (leaving && !anim) { if ((leaving -= ms) <= 0) { leaving = 0; next(); } return; }
     if (A.ui.overlayVisible()) return;
     for (var guard = 0; guard < 8; guard++) { if (anim) ms = advance(ms); if (anim || ms < 0 || s.done || !decide()) break; }
@@ -199,7 +216,12 @@
   function camGoal() { return Math.max(0, Math.min(W - VIEW.cols * T, heroAt().x + 16 - VIEW.cols * T / 2)); }
   function draw(ctx, dt) {
     var w = VIEW.cols * T * 2, h = VIEW.rows * T * 2;
-    clock += dt * 1000; view.hero = heroAt(); view.face = face; view.draw(bufCtx, clock);
+    var t0 = performance.now();
+    clock += dt * 1000; view.hero = heroAt(); view.calm = still.matches; view.draw(bufCtx, clock); present(ctx, dt, w, h);
+    slow.ms += performance.now() - t0;               // too slow for this machine? do without bloom and half the particles
+    if (++slow.n === 60) { slow.last = slow.ms / 60; if (slow.last > 14) view.low = slow.low = true; slow.n = slow.ms = 0; }
+  }
+  function present(ctx, dt, w, h) {
     ctx.imageSmoothingEnabled = false;
     if (!narrow) { ctx.drawImage(buf, 0, 0, w, h); return; }
     cam += (camGoal() - cam) * (1 - Math.exp(-dt * 9)); zoom += (zoomTo - zoom) * (1 - Math.exp(-dt * 16)); if (Math.abs(zoomTo - zoom) < 0.004) zoom = zoomTo;
@@ -226,7 +248,7 @@
   // For testing from the console: WarriorLegends.goto('2.4'), .play('RRUL'), .debug()
   function debug() {
     return { room: cur.id, c: s.at % P.cols, r: Math.floor(s.at / P.cols), hp: s.hp, atk: s.atk, def: s.def, k: s.k, m: s.m, steps: s.steps, wards: s.wards, flip: s.flip, mask: s.mask, done: s.done,
-      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam };
+      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam, frameMs: slow.last, low: slow.low };
   }
   window.WarriorLegends = {
     debug: debug,
