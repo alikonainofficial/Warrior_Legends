@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  var A = window.Arcade, RU = window.RULES, UI = window.UI, SCENE = window.SCENE, T = 32;
+  var A = window.Arcade, RU = window.RULES, UI = window.UI, SCENE = window.SCENE, ASK = window.ASK, T = 32;
   var STEP_MS = 130, SWEEP_MS = 62;    // one tile on foot; one tile carried by a current
   var PUSH_MS = 110;                   // a door starts to swing before he steps through
   var HOLD_MS = 180;                   // a press shorter than this is always exactly one step
@@ -19,6 +19,7 @@
   function tall() { return upright.matches && A.touch.isCoarse(); }
   var narrow = tall(), VIEW = { cols: narrow ? 9 : 15, rows: 11 }, W = 15 * T, H = 11 * T;
 
+  var easy = false, runEasy = false, hinted = false;
   var cur = null, view = null, P = null, s = null, vis = null, hist = [], dirs = '', clock = 0, leaving = 0;
   var anim = null, buffer = null, travel = [], nudge = null, stuck = null, face = 'down';
   var stride = 0, hurt = 0, slow = { n: 0, ms: 0, low: false }, still = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -28,17 +29,17 @@
 
   // ------------------------------------------------------------ rooms and the saved run
   function find(id) { id = String(id); if (/^\d\.\d$/.test(id)) id = 'w' + id.replace('.', '-'); return ROOMS.filter(function (r) { return r.id === id; })[0]; }
-  function load(entry, path) {
-    cur = entry; view = new SCENE.View(cur.ix, cur.room, cur.world); P = view.P; view.low = slow.low; hist = []; dirs = ''; leaving = 0; s = RU.initial(P); face = 'down'; calm();
+  function load(entry, path, was) {      // was: the saved run being resumed
+    cur = entry; runEasy = was ? !!was.easy : easy; hinted = !!(was && was.hinted); view = new SCENE.View(cur.ix, ASK.roomFor(cur.room, cur.world, runEasy), cur.world); P = view.P; view.low = slow.low; hist = []; dirs = ''; leaving = 0; s = RU.initial(P); face = 'down'; calm();
     (path || '').split('').every(function (d) {      // replaying the steps rebuilds the position and every undo
       var o = WORD[d] ? RU.step(P, s, WORD[d]) : {}; if (!o.state || o.state.done) return false;
       hist.push(s); s = o.state; dirs += d; face = WORD[d]; return true;
     });
-    UI.title(cur.label); UI.theme(SCENE.LOOK[cur.world.id].page); UI.announce(cur.label); settle(); cam = camGoal(); save();
+    UI.title(cur.label); UI.theme(SCENE.LOOK[cur.world.id].page); UI.announce(cur.label); forget(); settle(); cam = camGoal(); save(); think();
   }
   function restart() { if (cur) load(cur); }
   function next() { load(ROOMS[(ROOMS.indexOf(cur) + 1) % ROOMS.length]); }
-  function save() { A.store.set('run', { room: cur.id, dirs: s.done ? '' : dirs }); }
+  function save() { A.store.set('run', { room: cur.id, dirs: s.done ? '' : dirs, easy: runEasy, hinted: hinted && !s.done }); }
 
   // ------------------------------------------------------------ play
   function step(dir, instant) {
@@ -47,10 +48,11 @@
     var o = RU.step(P, s, dir);
     if (o.refused) { refuse(o, dir); return false; }
     card(-1); var from = s; hist.push(s); s = o.state; dirs += LETTER[dir]; UI.hush(); save(); nudge = null; stuck = null;
+    follow(dir); if (o.events.length > 1 || s.hp !== from.hp) think();
     if (instant) settle(); else { anim = script(o.events); vis = copy(from); UI.enable('undo', true); }
     return true;
   }
-  function undo() { calm(); if (!hist.length) return; s = hist.pop(); dirs = dirs.slice(0, -1); leaving = 0; UI.hush(); save(); settle(); }
+  function undo() { calm(); if (!hist.length) return; s = hist.pop(); dirs = dirs.slice(0, -1); leaving = 0; UI.hush(); clearHint(); save(); settle(); think(); }
   function calm() { if (view) view.acts = {}; hurt = 0; anim = null; buffer = null; travel = []; nudge = null; stuck = null; }
 
   function refuse(o, dir) {
@@ -63,6 +65,49 @@
   function sayAtHero(text) {
     var x = s.at % P.cols * T + 16, y = Math.floor(s.at / P.cols); UI.say(text, (x - (narrow ? cam : 0)) / (VIEW.cols * T), (y + 1.1) / VIEW.rows);
   }
+
+  // ------------------------------------------------------------ thinking help: is the room lost, and what next?
+  // verdict: the last answer from the solver, for the steps in verdict.dirs. hint: { level 1 | 2, i: the thing to go for, dirs: the way there }
+  var asked = 0, verdict = null, hint = null, wanted = 0, rewinding = false, worker = null, waiting = null;
+  try { worker = new Worker('js/solver-worker.js'); worker.onmessage = function (e) { hear(e.data); }; worker.onerror = function (e) { e.preventDefault(); worker = null; think(); }; } catch (e) { worker = null; }
+  function think() {
+    asked++; verdict = null; rewinding = false;
+    var m = { id: asked, room: cur.id, dirs: dirs, easy: runEasy, relic: false };
+    if (worker) worker.postMessage(m); else waiting = m;          // no worker (opened from disk): done on the page once he stands still
+  }
+  function hear(r) {
+    if (r.id !== asked) return;                                   // about a room that has moved on
+    if (r.keep !== undefined) { if (verdict) verdict.keep = r.keep; if (rewinding) rewind(); return; }
+    verdict = { solvable: r.solvable, path: r.path, dirs: dirs, keep: null }; if (wanted) { var w = wanted; wanted = 0; point(w); }
+  }
+  function isLost() { return !!(verdict && !verdict.solvable && !s.done); }
+  function rewind() {
+    if (!isLost()) return; if (verdict.keep === null) { rewinding = true; return; }
+    var keep = verdict.keep; calm(); while (hist.length > keep) { s = hist.pop(); dirs = dirs.slice(0, -1); }
+    UI.hush(); UI.announce('Back to the last moment that can still be won'); clearHint(); save(); settle(); think();
+  }
+  function forget() { hint = null; wanted = 0; verdict = null; }
+  function clearHint() { hint = null; wanted = 0; }
+  function askHint() {
+    if (!cur || s.done) return; if (anim) advance(1e4);
+    if (isLost()) { sayAtHero('Lost from here. Rewind first'); return; }
+    if (!hinted) { hinted = true; save(); }
+    point(hint ? 2 : 1);
+  }
+  function point(level) {
+    if (!verdict || verdict.dirs !== dirs) { wanted = level; if (!verdict || verdict.dirs !== dirs) { if (verdict) think(); } return; }
+    var t = s, way = '', i = -1; verdict.path.some(function (d) {      // the first thing on the way that is taken, fought, switched or left by
+      var o = RU.step(P, t, d); way += LETTER[d]; t = o.state;
+      return o.events.some(function (e) { if (e.t === 'take' || e.t === 'fight' || e.t === 'lever' || e.t === 'exit') { i = e.i; return true; } });
+    });
+    hint = { level: level, i: i, dirs: way }; UI.announce('Hint: ' + nameOf(i) + (level > 1 ? '. Way: ' + way.split('').map(function (c) { return WORD[c]; }).join(', ') : ''));
+  }
+  function nameOf(i) { var ch = P.cells[i]; return { k: 'the brass key', m: 'the moon key', D: 'the brass door', M: 'the moon door', h: 'the potion', a: 'the whetstone', d: 'the shield shard', R: 'the relic', L: 'the lever', b: 'the bell', w: 'the ward', X: 'the way out', B: P.boss && P.boss.name }[ch] || 'the ' + (P.foes[+ch - 1] || {}).name; }
+  function follow(dir) {      // keep a hint in step with him; stray from it and it is worked out again
+    if (!hint) return; if (hint.dirs[0] !== LETTER[dir]) { var l = hint.level; hint = null; think(); wanted = l; return; }
+    hint.dirs = hint.dirs.slice(1); if (!hint.dirs) hint = null;
+  }
+  function tilesOf(way) { var t = s, out = []; way.split('').forEach(function (c) { var o = RU.step(P, t, WORD[c]); if (!o.state) return; o.events.forEach(function (e) { if (e.t === 'move') out.push(e.to); }); t = o.state; }); return out; }
 
   // ------------------------------------------------------------ showing a step
   function copy(a) { var b = {}; for (var k in a) b[k] = a[k]; return b; }
@@ -177,6 +222,7 @@
     if (!dir && anim && anim.legs[anim.i].fight) advance(1e4);
     if (dir) { e.preventDefault(); if (!e.repeat) { hold(e.code, dir); press(dir); } }
     else if (e.code === 'KeyZ' || e.code === 'KeyU') undo();
+    else if (e.code === 'KeyH' && !e.repeat) askHint();
   });
   document.addEventListener('keyup', function (e) { release(e.code); });
   window.addEventListener('blur', function () { held = []; });
@@ -185,7 +231,7 @@
   function pointerDown(p, id) { if (!playing() || touch || zoom > 0.01) return; if (anim && anim.legs[anim.i].fight) { advance(1e4); return; } touch = { id: id, x: p.x, y: p.y, t: performance.now(), dir: null }; }
   function tileAt(p) { var c = Math.floor((p.x / 2 + (narrow ? cam : 0)) / T), r = Math.floor(p.y / 2 / T); return c < 0 || r < 0 || c >= P.cols || r >= P.rows ? -1 : r * P.cols + c; }
   function pointerMove(p, id) {
-    if (!touch && !zoom && !A.touch.isCoarse()) card(tileAt(p));
+    if (!touch && !zoom && !A.touch.isCoarse()) { card(tileAt(p)); over = tileAt(p); }
     if (!touch || touch.id !== id) return;
     var dx = p.x - touch.x, dy = p.y - touch.y, far = 24 * UI.scale();
     if (Math.max(Math.abs(dx), Math.abs(dy)) < far) return;
@@ -200,10 +246,10 @@
   }
 
   // ------------------------------------------------------------ the foe card: hover, or press and hold on a phone
-  var shown = -1;
+  var shown = -1, over = -1, plan = null;      // plan: the walk to the tile under the mouse
   function card(i) {
     if (i === shown) return; shown = i;
-    var ch = i < 0 ? '' : P.cells[i]; if (!cur || !(ch === 'B' || (ch >= '1' && ch <= '3')) || RU.has(P, s.mask, P.bit[i])) { UI.card(null); return; }
+    var ch = i < 0 ? '' : P.cells[i]; if (!cur || !(ch === 'B' || (ch >= '1' && ch <= '3')) || RU.has(P, s.mask, P.bit[i])) { shown = -1; UI.card(null); return; }
     var f = RU.foeAt(P, s, ch), cost = RU.cost(P, s, ch), dmg = s.atk - f.def, hits = dmg > 0 ? Math.ceil(f.hp / dmg) : 0, back = Math.max(0, f.atk - s.def), times = hits - 1, note = [];
     var sum = !hits ? 'Your attack of ' + s.atk + ' can\u2019t get past its defence of ' + f.def + '.' : !times ? 'One hit, and it never strikes back: free.' : hits + ' hits, ' + (back ? 'takes ' + back + ' back ' + (['', 'once', 'twice'][times] || (['', '', '', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][times] || times) + ' times') + ': ' + cost + '.' : 'and it can\u2019t hurt you: free.');
     if (hits && cost >= s.hp) note.push('You have ' + s.hp + ', so it would kill you.');
@@ -222,7 +268,32 @@
     if (i === s.at || ch === '#' || ch === '_') return;
     if (Math.abs(dx) + Math.abs(dy) === 1) { step(dx > 0 ? 'right' : dx < 0 ? 'left' : dy > 0 ? 'down' : 'up'); return; }
     var thing = ch === 'X' || ch === 'L' || (P.bit[i] >= 0 && !RU.has(P, s.mask, P.bit[i])), path = way(i, thing);
-    if (path) travel = path; else sayAtHero('No free way there');
+    if (path) { travel = path; return; }
+    var dear = costly(i, thing); sayAtHero(dear ? 'That way costs ' + dear.lost + ' health: walk it yourself' : 'No free way there');
+  }
+  // The walk to a tile past the stare of a watcher: the one that loses least health, then the shortest.
+  function costly(goal, thing) {
+    var best = {}, q = [{ s: s, path: [] }], win = null; best[s.at] = s.hp;
+    for (var n = 0; n < q.length; n++) for (var d = 0; d < 4; d++) {
+      var a = q[n], j = a.s.at + RU.DIRS[ALL[d]][0] + RU.DIRS[ALL[d]][1] * P.cols, o = RU.step(P, a.s, ALL[d]);
+      if (thing && j === goal && o.refused !== 'current') { if (!win || a.s.hp > win.hp) win = { hp: a.s.hp, path: a.path }; continue; }
+      if (!o.state || o.state.done || o.state.mask !== s.mask || o.state.flip !== s.flip || P.cells[o.state.at] === ',') continue;
+      if (!thing && o.state.at === goal && (!win || o.state.hp > win.hp)) win = { hp: o.state.hp, path: a.path.concat(ALL[d]) };
+      if (best[o.state.at] >= o.state.hp) continue; best[o.state.at] = o.state.hp; q.push({ s: o.state, path: a.path.concat(ALL[d]) });
+    }
+    return win && win.hp < s.hp ? { path: win.path, lost: s.hp - win.hp } : null;
+  }
+  // Hovering a tile: the way there and what it takes. Worked out again only when the tile or the room has changed.
+  function preview() {
+    var key = over + '|' + dirs; if (anim || over < 0 || !playing()) { if (plan) { plan = null; UI.tip(''); } return; }
+    if (plan && plan.key === key) return; plan = { key: key }; UI.tip('');
+    var ch = P.cells[over], thing = ch === 'X' || ch === 'L' || (P.bit[over] >= 0 && !RU.has(P, s.mask, P.bit[over])); if (over === s.at || ch === '#' || ch === '_' || (ch === ',' && !hist.some(function (h) { return h.at === over; }))) return;
+    var path = way(over, thing), dear = path ? null : costly(over, thing); if (!path && !dear) return;
+    var steps = (path || dear.path).map(function (d) { return LETTER[d]; }).join(''), n = steps.length + (thing ? 1 : 0), next = null, end = s; plan.tiles = tilesOf(steps); plan.warm = !!dear;
+    if (thing) { steps.split('').forEach(function (c) { end = RU.step(P, end, WORD[c]).state; }); ALL.forEach(function (d) { if (end.at + RU.DIRS[d][0] + RU.DIRS[d][1] * P.cols === over) next = RU.step(P, end, d); }); }
+    var lost = s.hp - (next && next.state ? next.state.hp - (ch === 'h' ? P.potion : 0) : end.hp); if (!thing && dear) lost = dear.lost;
+    var x = ((over % P.cols + .5) * T - (narrow ? cam : 0)) / (VIEW.cols * T), y = (Math.floor(over / P.cols) + 1) / VIEW.rows; if (shown >= 0) return;
+    UI.tip(n + (n === 1 ? ' step' : ' steps') + (lost > 0 ? ', ' + lost + ' health' : '') + (ch === 'D' && thing ? ', 1 brass key' : ch === 'M' && thing ? ', 1 moon key' : ''), x, y);
   }
   function way(goal, thing) {
     var leavingCrust = P.cells[s.at] === 'c' && !RU.has(P, s.mask, P.bit[s.at]) ? P.pow[P.bit[s.at]] : 0, known = {}, seen = {}, q = [{ s: s, path: [] }];
@@ -253,6 +324,9 @@
   }
   function update(dt) {
     var ms = dt * 1000;
+    if (waiting && !anim) { var m = waiting; waiting = null; if (m.id === asked) ASK.answer(m, hear); }
+    var gone = isLost() && !anim; UI.lost(gone); view.lost = gone; view.mark = hint && !anim ? hint.i : -1; preview();
+    view.route = hint && hint.level > 1 && !anim ? { tiles: tilesOf(hint.dirs).slice(0, -1) } : plan && plan.tiles ? plan : null;
     if (nudge && (nudge.t += ms) > 110) nudge = null;
     if (hurt > 0) hurt -= ms;
     if (touch && !touch.dir && !touch.card && performance.now() - touch.t > 400) { var on = tileAt(touch); if (on >= 0) { card(on); touch.card = shown >= 0; } }
@@ -279,26 +353,28 @@
 
   // ------------------------------------------------------------ boot
   A.init({ game: 'warrior', title: 'Warrior Legends', width: VIEW.cols * T * 2, height: VIEW.rows * T * 2, onRestart: restart, onPauseChange: function () { held = []; touch = null; zoomTo = 0; } });
-  A.input.capture(Object.keys(KEYS)); document.getElementById('gameCanvas').addEventListener('pointerleave', function () { card(-1); }); A.input.onPointerDown(pointerDown); A.input.onPointerMove(pointerMove); A.input.onPointerUp(pointerUp);
+  A.input.capture(Object.keys(KEYS)); document.getElementById('gameCanvas').addEventListener('pointerleave', function () { card(-1); over = -1; }); A.input.onPointerDown(pointerDown); A.input.onPointerMove(pointerMove); A.input.onPointerUp(pointerUp);
   var buttons = [
     { id: 'undo', label: 'Undo', key: 'Z', onClick: undo },
+    { id: 'hint', label: 'Hint', key: 'H', onClick: askHint },
     { id: 'restart', label: 'Restart', key: 'R', onClick: function () { A.restart(); } }
   ];
   if (narrow) buttons.push({ id: 'room', label: 'Whole room', onHold: function (on) { zoomTo = on ? 1 : 0; } });
-  UI.init({ width: VIEW.cols * T * 2, height: VIEW.rows * T * 2, buttons: buttons });
+  UI.init({ width: VIEW.cols * T * 2, height: VIEW.rows * T * 2, buttons: buttons, onRewind: rewind, onRestart: function () { A.restart(); } });
   (upright.addEventListener ? upright.addEventListener.bind(upright, 'change') : upright.addListener.bind(upright))(function () { if (tall() !== narrow) { save(); location.reload(); } });
 
   var run = A.store.get('run', null), saved = run && typeof run === 'object' && find(run.room);
-  load(saved || ROOMS[0], saved && typeof run.dirs === 'string' ? run.dirs : '');
+  load(saved || ROOMS[0], saved && typeof run.dirs === 'string' ? run.dirs : '', saved ? run : null);
   A.loop(update, draw);
 
   // For testing from the console: WarriorLegends.goto('2.4'), .play('RRUL'), .debug()
   function debug() {
     return { room: cur.id, c: s.at % P.cols, r: Math.floor(s.at / P.cols), hp: s.hp, atk: s.atk, def: s.def, k: s.k, m: s.m, steps: s.steps, wards: s.wards, flip: s.flip, mask: s.mask, done: s.done,
-      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam, frameMs: slow.last, low: slow.low, prices: view.tags };
+      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam, frameMs: slow.last, low: slow.low, prices: view.tags, lost: isLost(), hint: hint, hinted: hinted, easy: runEasy, thinking: !verdict, worker: !!worker };
   }
   window.WarriorLegends = {
     debug: debug,
+    easy: function (on) { easy = !!on; load(cur); return debug(); },
     goto: function (id) { var r = find(id); if (!r) return 'No room ' + id; load(r); return debug(); },
     play: function (path) { calm(); path.toUpperCase().split('').forEach(function (d) { if (WORD[d]) step(WORD[d], true); }); return debug(); }
   };

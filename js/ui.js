@@ -18,6 +18,7 @@
   var ICONS = [['hp', 'Health', heart], ['atk', 'Attack', sword], ['def', 'Defence', function () { return ART.item('d'); }],
     ['k', 'Brass keys', function () { return ART.item('k'); }], ['m', 'Moon keys', function () { return ART.item('m'); }]];
 
+  // onRewind, onRestart: the two buttons of the "lost" bar
   // buttons: [{ id, label, key, onClick }], or onHold(true | false) for one that acts while it is held down
   function init(opts) {
     view = { w: opts.width, h: opts.height };
@@ -28,6 +29,9 @@
       make('span', 'wl-sr', s).textContent = i[1]; stats[i[0]] = { box: s, val: make('b', '', s) };
     });
     var t = make('span', 'wl-stat', el.hud); make('span', '', t).textContent = 'Steps'; stats.steps = { box: t, val: make('b', '', t) }; stats.par = make('span', '', t);
+    el.tip = make('div', 'wl-tip', el.frame);
+    el.lost = make('div', 'wl-lost', el.frame); el.lost.setAttribute('role', 'status'); make('span', '', el.lost).textContent = 'This path is lost.';
+    [['Rewind', opts.onRewind], ['Restart', opts.onRestart]].forEach(function (q) { var b = make('button', 'wl-btn', el.lost); b.type = 'button'; b.textContent = q[0]; b.tabIndex = -1; b.addEventListener('click', q[1]); });
     el.bar = make('div', 'wl-bar'); el.frame.after(el.bar); el.buttons = {};
     opts.buttons.forEach(function (b) {
       var x = make('button', 'wl-btn', el.bar); x.type = 'button'; x.textContent = b.label; if (b.key) make('kbd', '', x).textContent = b.key;
@@ -83,8 +87,18 @@
     if (top + el.card.offsetHeight > H) top = (y - h * 0.8) * H - el.card.offsetHeight;
     el.card.style.left = Math.max(half, Math.min(W - half, x * W)) + 'px'; el.card.style.top = Math.max(2, top) + 'px';
   }
+  // A few words beside a tile: what the walk there would cost.
+  function tip(text, x, y) {
+    el.tip.classList.toggle('wl-on', !!text); if (!text) return; el.tip.textContent = text;
+    var W = el.frame.clientWidth, half = el.tip.offsetWidth / 2 + 3; el.tip.style.left = Math.max(half, Math.min(W - half, x * W)) + 'px'; el.tip.style.top = y * el.frame.clientHeight + 'px';
+  }
+  // Never blocks anything: it lies over the bottom wall, which every room has.
+  function lost(on) {
+    if (el.lost.classList.contains('wl-on') === !!on) return; el.lost.classList.toggle('wl-on', !!on);
+    Array.prototype.forEach.call(el.lost.querySelectorAll('button'), function (b) { b.tabIndex = on ? 0 : -1; });
+  }
   function hush() { clearTimeout(sayTimer); el.say.classList.remove('wl-on'); }
   function announce(text) { el.live.textContent = text; }
 
-  root.UI = { init: init, layout: layout, scale: scale, hud: hud, title: title, theme: theme, enable: enable, say: say, card: card, hush: hush, announce: announce };
+  root.UI = { init: init, layout: layout, scale: scale, hud: hud, title: title, theme: theme, enable: enable, say: say, card: card, tip: tip, lost: lost, hush: hush, announce: announce };
 })(window);
