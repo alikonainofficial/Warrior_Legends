@@ -1,0 +1,199 @@
+/*
+ * game.css — Warrior Legends' own look. Loaded before arcade-shell.css, which is shared and never edited,
+ * so every override here uses a more specific selector. js/ui.js sets --wl-w (the canvas width) and --wl-bg.
+ */
+.arcade-html .arcade-body {
+  background: var(--wl-bg, #0b0a14); transition: background 0.4s; justify-content: flex-start; min-height: 100dvh; box-sizing: border-box;
+  font-family: "Pixelify Sans", "Silkscreen", "Courier New", monospace; overflow-x: hidden;
+}
+.arcade-html { --wl-ink: #0b0a14; --wl-line: #4a4a72; --wl-text: #eef3ec; --wl-dim: #a9adc9; --wl-gold: #f0c25e; }
+.arcade-html:has(.arcade-body) { background: #0b0a14; }
+
+.arcade-body .arcade-stage { width: var(--wl-w, 960px); max-width: 100vw; gap: 0; padding: 6px 0 0; margin: auto; }
+.arcade-body .arcade-top { font-size: 13px; line-height: 26px; height: 26px; gap: 10px; padding: 0 4px; }
+.arcade-body .arcade-top .arcade-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arcade-body .arcade-top .arcade-back { color: var(--wl-dim); white-space: nowrap; }
+.arcade-body .arcade-top .arcade-back:hover { color: var(--wl-gold); }
+.arcade-body .arcade-top .arcade-mute { padding: 0 8px; height: 24px; font-size: 12px; border-radius: 0; border-color: var(--wl-line); color: var(--wl-dim); white-space: nowrap; }
+.arcade-body .arcade-stage > .arcade-hud { display: none; }              /* the game draws its own strip */
+.arcade-body .arcade-stage > .arcade-frame { padding: 0; border-radius: 0; box-shadow: none; background: transparent; aspect-ratio: auto !important; }
+.arcade-body .arcade-frame > canvas { border-radius: 0; background: transparent; }
+.arcade-body .arcade-frame > canvas.wl-smooth { image-rendering: auto; } /* shown smaller than drawn: even pixels beat sharp ones */
+
+/* the strip above the room */
+.wl-hud { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 20px; height: 38px; font-size: 18px; color: var(--wl-text); white-space: nowrap; }
+.wl-hud .wl-stat { display: inline-flex; align-items: center; gap: 6px; }
+.wl-hud .wl-stat b { color: var(--wl-gold); font-weight: 700; min-width: 1ch; }
+.wl-hud .wl-stat canvas { width: 24px; height: 24px; image-rendering: pixelated; }
+.wl-hud .wl-none { opacity: 0.45; }
+.wl-hud .wl-low b { color: #ff7a6b; }
+
+/* optional direction buttons, under everything else */
+.arcade-body .arcade-touch { justify-content: center; }
+.arcade-body .arcade-touch .arcade-dpad { padding-bottom: 6px; }
+.arcade-body .arcade-touch .arcade-dpad-btn { background: #1d1c30; border: 2px solid var(--wl-line); border-radius: 0; color: var(--wl-text); }
+[data-wl]:not([data-wl="room"]) .arcade-touch { display: none; }
+
+/* the strip below the room */
+.wl-bar { display: flex; justify-content: center; gap: 8px; padding: 6px 4px; min-height: 40px; box-sizing: content-box; }
+.wl-btn {
+  font: 700 16px/1 "Pixelify Sans", "Silkscreen", "Courier New", monospace; color: var(--wl-text); background: #1d1c30; cursor: pointer;
+  border: 2px solid var(--wl-line); border-radius: 0; padding: 0 16px; min-height: 40px; min-width: 44px; box-shadow: inset 0 2px 0 #35345a, inset 0 -3px 0 #12111f; touch-action: manipulation;
+}
+.wl-btn:hover { border-color: var(--wl-gold); }
+.wl-btn:active { box-shadow: inset 0 3px 0 #12111f; }
+.wl-btn:focus-visible { outline: 3px solid var(--wl-gold); outline-offset: 2px; }
+.wl-btn:disabled { opacity: 0.45; cursor: default; border-color: var(--wl-line); }
+.wl-btn kbd { font: inherit; color: var(--wl-gold); margin-left: 6px; }
+
+/* short reasons, shown beside the hero */
+.wl-say {
+  position: absolute; z-index: 2; transform: translate(-50%, 0); pointer-events: none; padding: 5px 10px; font-size: 15px; line-height: 1.25; text-align: center; width: max-content; max-width: 260px;
+  background: var(--wl-ink); color: #ffd9a0; border: 2px solid #6b5030; opacity: 0; transition: opacity 0.15s;
+}
+.wl-say.wl-on { opacity: 1; }
+/* the cost of a walk, and the notice that a room can no longer be won */
+.wl-tip { position: absolute; z-index: 2; transform: translateX(-50%); pointer-events: none; visibility: hidden; padding: 1px 7px; font-size: 14px; line-height: 1.4; white-space: nowrap; background: rgba(11, 10, 20, 0.86); color: #fff0b0; }
+.wl-tip.wl-on { visibility: visible; }
+.wl-lost {
+  position: absolute; z-index: 2; left: 50%; bottom: 3px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 14px; white-space: nowrap; font-size: 16px;
+  background: #1a0f1c; border: 2px solid #7a3048; color: #ffb3a8; visibility: hidden; opacity: 0; transition: opacity 0.3s;
+}
+.wl-lost.wl-on { visibility: visible; opacity: 1; }
+.wl-lost .wl-btn { min-height: 36px; padding: 0 12px; font-size: 15px; }
+/* the first room's three short words */
+.wl-prompt { position: absolute; z-index: 1; transform: translateX(-50%); pointer-events: none; opacity: 0; transition: opacity 0.25s; white-space: nowrap; padding: 4px 10px; font-size: 16px; line-height: 1.3; color: #fff0b0; background: rgba(11, 10, 20, 0.86); border-left: 3px solid var(--wl-gold); }
+.wl-prompt.wl-on { opacity: 1; }
+/* what a boss says */
+.wl-speak { position: absolute; z-index: 2; left: 50%; bottom: 3px; transform: translateX(-50%); width: max-content; max-width: 98%; box-sizing: border-box; pointer-events: none; text-align: center; padding: 5px 14px; font-size: 16px; line-height: 1.3; background: rgba(11, 10, 20, 0.88); color: #f4e8d0; opacity: 0; transition: opacity 0.35s; }
+.wl-speak.wl-on { opacity: 1; }
+.wl-speak b { color: var(--wl-gold); margin-right: 8px; }
+.wl-gear { height: 100px; margin-top: 8px; overflow: hidden; } .wl-gear canvas { margin-top: -26px; }
+/* what a foe is, and what it costs */
+.wl-card {
+  position: absolute; z-index: 3; transform: translateX(-50%); pointer-events: none; width: max-content; max-width: min(300px, 92%); box-sizing: border-box; padding: 9px 13px 10px; font-size: 15px; line-height: 1.35;
+  background: #14131f; color: var(--wl-text); border: 2px solid var(--wl-line); box-shadow: 0 6px 0 rgba(5, 4, 12, 0.55); visibility: hidden; opacity: 0; transition: opacity 0.12s;
+}
+.wl-card.wl-on { visibility: visible; opacity: 1; }
+.wl-card strong { display: block; color: var(--wl-gold); font-size: 17px; }
+.wl-card .wl-card-row { display: flex; gap: 14px; color: var(--wl-dim); margin: 1px 0 5px; }
+.wl-card .wl-card-row span { white-space: nowrap; }
+.wl-card .wl-card-row b { color: var(--wl-text); }
+.wl-card .wl-card-note { color: #ffb59a; margin-top: 4px; }
+.wl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ------------------------------------------------------------ screens: they lie over the picture and share its look */
+[data-wl]:not([data-wl="room"]) .wl-hud:not(.wl-tally), [data-wl="room"] .wl-tally, [data-wl="title"] .wl-hud, [data-wl]:not([data-wl="room"]) .wl-pause { display: none; }
+[data-wl="title"] .wl-bar, [data-wl="result"] .wl-bar, [data-wl="journal"] .wl-bar, [data-wl="settings"] .wl-bar { visibility: hidden; }
+[data-wl="title"] .arcade-title { visibility: hidden; }
+[data-wl="room"] .wl-on-map, [data-wl]:not([data-wl="room"]) .wl-on-room { display: none; }
+.wl-screen { position: absolute; inset: 0; z-index: 4; color: var(--wl-text); }
+.wl-screen.wl-room, .wl-screen:empty { display: none; }
+.wl-screen h2 { font: inherit; margin: 0; }
+.wl-screen canvas.wl-pic { image-rendering: pixelated; background: none; border-radius: 0; flex: none; display: inline-block; }
+.wl-main { background: #6a2418; border-color: #e07a3a; box-shadow: inset 0 2px 0 #a8482a, inset 0 -3px 0 #42120e; }
+.wl-menu { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.wl-panel { background: #14131f; border: 2px solid var(--wl-line); box-shadow: 0 0 0 2px #0b0a14, 0 8px 0 rgba(5, 4, 12, 0.6); box-sizing: border-box; }
+
+.wl-title { position: absolute; left: 0; right: 0; bottom: 4%; text-align: center; padding: 0 12px; }
+.wl-premise { margin: 0 0 18px; font-size: 18px; line-height: 1.5; color: #e4dac2; }
+.wl-premise span { display: block; }
+.wl-title .wl-btn { min-height: 46px; font-size: 18px; }
+.wl-foot { margin-top: 12px; font-size: 14px; color: var(--wl-dim); min-height: 1.3em; }
+
+.wl-map-head { position: absolute; left: 0; right: 0; top: 7%; display: flex; justify-content: center; align-items: center; gap: 12px; color: #2e1a2c; }
+.wl-map-head h2 { font-size: clamp(18px, 3vw, 28px); font-weight: 700; min-width: 9.5em; text-align: center; }
+.wl-map-head .wl-btn { min-height: 36px; padding: 0 10px; }
+.wl-node { position: absolute; padding: 0; border: 0; background: transparent; cursor: pointer; font: 700 15px/1 "Pixelify Sans", "Silkscreen", "Courier New", monospace; color: #2e1a2c; touch-action: manipulation; }
+.wl-node::before { content: ""; position: absolute; inset: -14% -14% -70%; }     /* a thumb-sized target */
+.wl-node span { position: absolute; left: 50%; transform: translateX(-50%); }
+.wl-node:focus-visible { outline: 3px solid #c23a1c; outline-offset: 5px; }
+.wl-shut { cursor: default; } .wl-shut span { opacity: 0.6; }
+.wl-map-note { position: absolute; left: 6%; right: 6%; bottom: 6%; text-align: center; color: #2e1a2c; font-size: 16px; line-height: 1.35; }
+.wl-map-note strong { display: block; font-size: 18px; }
+
+.wl-screen.wl-result, .wl-screen.wl-journal, .wl-screen.wl-settings { display: flex; align-items: safe center; justify-content: center; overflow-y: auto; padding: 8px; box-sizing: border-box; background: rgba(8, 7, 16, 0.6); }
+.wl-card-result { width: min(520px, 100%); padding: 18px 20px 20px; text-align: center; animation: wl-rise 0.25s ease-out; }
+.wl-kicker { color: var(--wl-dim); font-size: 15px; }
+.wl-card-result h2 { color: var(--wl-gold); font-size: 25px; font-weight: 700; margin: 2px 0 12px; }
+.wl-stars { display: flex; justify-content: center; gap: 10px; }
+.wl-star { width: 31%; font-size: 14px; line-height: 1.25; color: var(--wl-dim); display: grid; justify-items: center; align-content: start; gap: 5px; }
+.wl-star canvas { grid-area: 1 / 1; } .wl-star > span:not(.wl-sr) { grid-row: 2; }
+.wl-star.wl-won { color: #fff0b0; }
+.wl-star .wl-lit { animation: wl-star 0.34s cubic-bezier(0.2, 1.6, 0.4, 1) both; animation-delay: calc(0.25s + var(--n) * 0.22s); }
+.wl-steps { margin: 12px 0 0; font-size: 17px; }
+.wl-relic { display: flex; align-items: center; gap: 12px; text-align: left; margin: 12px auto 0; padding: 7px 12px; background: #1d1b30; font-size: 15px; line-height: 1.35; }
+.wl-relic strong { display: block; color: #e6c2ff; }
+.wl-news { margin: 10px 0 0; color: #9df0b0; font-size: 15px; line-height: 1.35; }
+.wl-card-result .wl-menu { margin-top: 16px; }
+
+.wl-book { width: min(820px, 100%); height: 100%; max-height: 640px; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.wl-tabs { display: flex; gap: 6px; flex-wrap: wrap; } .wl-tabs .wl-close { margin-left: auto; }
+.wl-tabs [aria-selected="true"] { border-color: var(--wl-gold); color: var(--wl-gold); }
+.wl-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; align-content: safe center; grid-auto-rows: max-content; padding: 4px; }
+.wl-grid-foes { grid-template-columns: repeat(4, 1fr); }
+.wl-grid-cloaks { grid-template-columns: repeat(4, 1fr); }
+.wl-slot { background: #1d1b30; border: 2px solid #2c2a48; padding: 8px 4px; cursor: pointer; display: grid; place-items: center; min-height: 64px; min-width: 0; overflow: hidden; font: inherit; }
+.wl-slot:hover, .wl-slot:focus-visible { border-color: var(--wl-gold); outline: none; background: #262342; }
+.wl-slot.wl-chosen { border-color: #e07a3a; box-shadow: inset 0 0 0 2px #6a2418; }
+.wl-unknown canvas { filter: brightness(0) opacity(0.55); }
+.wl-book-note { min-height: 3.9em; font-size: 16px; line-height: 1.35; text-align: center; color: var(--wl-text); }
+.wl-book-note strong { display: block; color: var(--wl-gold); font-size: 18px; }
+
+.wl-set { width: min(560px, 100%); padding: 16px 20px 18px; } .wl-set h2 { color: var(--wl-gold); font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+.wl-row { display: flex; align-items: center; gap: 12px; min-height: 48px; border-top: 2px solid #24223a; font-size: 17px; padding: 4px 0; }
+.wl-row label { flex: 1; } .wl-row small { display: block; font-size: 14px; line-height: 1.3; color: var(--wl-dim); } .wl-row > b { width: 2ch; text-align: right; color: var(--wl-gold); }
+.wl-range { -webkit-appearance: none; appearance: none; width: 42%; height: 32px; margin: 0; background: transparent; cursor: pointer; }
+.wl-range::-webkit-slider-runnable-track { height: 10px; background: linear-gradient(90deg, #e07a3a var(--v), #2c2a48 var(--v)); border: 2px solid #0b0a14; }
+.wl-range::-moz-range-track { height: 8px; background: linear-gradient(90deg, #e07a3a var(--v), #2c2a48 var(--v)); border: 2px solid #0b0a14; }
+.wl-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 26px; margin-top: -10px; background: var(--wl-gold); border: 2px solid #0b0a14; border-radius: 0; }
+.wl-range::-moz-range-thumb { width: 12px; height: 22px; background: var(--wl-gold); border: 2px solid #0b0a14; border-radius: 0; }
+.wl-range:focus-visible { outline: 3px solid var(--wl-gold); outline-offset: 2px; }
+.wl-switch[aria-checked="true"] { background: #6a2418; border-color: #e07a3a; }
+.wl-set .wl-menu { margin-top: 14px; }
+@keyframes wl-rise { from { transform: translateY(14px); opacity: 0; } }
+@keyframes wl-star { from { transform: scale(2.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wl-card-result, .wl-star .wl-lit { animation: none; } }
+
+/* the shell's overlay and toast in the game's own type */
+.arcade-body .arcade-frame > .arcade-overlay { inset: 0; border-radius: 0; background: rgba(8, 7, 16, 0.78); }
+.arcade-body .arcade-overlay .arcade-overlay-line, .arcade-body .arcade-overlay .arcade-kicker, .arcade-body .arcade-overlay .arcade-btn, .arcade-body .arcade-stage > .arcade-toast {
+  font-family: "Pixelify Sans", "Silkscreen", "Courier New", monospace;
+}
+.arcade-body .arcade-overlay .arcade-overlay-title { color: var(--wl-gold); }
+.arcade-body .arcade-overlay .arcade-btn { font-weight: 700; font-size: 16px; min-height: 44px; border-radius: 0; background: #1d1c30; border: 2px solid var(--wl-line); box-shadow: inset 0 2px 0 #35345a, inset 0 -3px 0 #12111f; }
+.arcade-body .arcade-overlay .arcade-btn:hover { border-color: var(--wl-gold); }
+.arcade-body .arcade-overlay .arcade-btn:focus-visible { outline: 3px solid var(--wl-gold); outline-offset: 2px; }
+
+@media (max-width: 600px), (max-height: 520px) {
+  .wl-hud { font-size: 16px; gap: 0 12px; }
+  .wl-hud .wl-stat { gap: 3px; }
+  .wl-hud .wl-stat canvas { width: 20px; height: 20px; }
+  .wl-btn { min-height: 44px; }
+  .wl-btn kbd { display: none; }
+  .arcade-body .arcade-top .arcade-back { font-size: 0; }
+  .arcade-body .arcade-top .arcade-back::before { content: "\2190 Club"; font-size: 13px; }
+}
+@media (max-width: 480px) {
+  .wl-bar { gap: 5px; padding: 6px 2px; } .wl-btn { padding: 0 7px; font-size: 13px; }
+  .wl-lost { font-size: 14px; gap: 6px; padding-left: 9px; bottom: 0; } .wl-lost .wl-btn { font-size: 14px; }
+  .wl-hud.wl-tally { font-size: 15px; }
+  .wl-gear { height: 62px; margin-top: 2px; } .wl-gear canvas { width: 92px !important; height: 84px !important; margin-top: -19px; } .wl-news { font-size: 14px; line-height: 1.25; }
+  .wl-prompt { font-size: 13px; padding: 3px 7px; }
+  .arcade-body .arcade-top .arcade-title { font-size: 13px; letter-spacing: 0; }
+  .wl-speak { font-size: 12px; padding: 3px 4px; bottom: 0; line-height: 1.2; } .wl-speak b { display: block; margin: 0; }
+  .wl-title { bottom: 2%; padding: 0 4px; } .wl-title .wl-btn { font-size: 16px; padding: 0 12px; } .wl-premise { font-size: 13px; line-height: 1.4; margin-bottom: 10px; } .wl-foot { margin-top: 6px; }
+  .wl-map-note { font-size: 13px; line-height: 1.25; bottom: 5%; } .wl-map-note strong { font-size: 15px; } .wl-node { font-size: 13px; }
+  .wl-card-result, .wl-set { padding: 12px; } .wl-card-result h2 { font-size: 21px; margin-bottom: 9px; } .wl-steps, .wl-news, .wl-relic { margin-top: 9px; } .wl-star { font-size: 13px; }
+  .wl-card-result .wl-btn { font-size: 15px; padding: 0 10px; }
+  .wl-book { padding: 7px; gap: 6px; } .wl-tabs { gap: 4px; } .wl-tabs .wl-btn { padding: 0 5px; font-size: 12px; } .wl-book-note { font-size: 14px; } .wl-book-note strong { font-size: 16px; }
+  .wl-grid { gap: 4px; padding: 0; } .wl-grid-foes { grid-template-columns: repeat(4, 1fr); } .wl-slot { padding: 3px 0; min-height: 56px; }
+  .wl-set h2 { font-size: 20px; margin-bottom: 4px; } .wl-row { min-height: 44px; font-size: 15px; padding: 2px 0; } .wl-row small { font-size: 12px; line-height: 1.2; } .wl-range { width: 40%; } .wl-set .wl-menu { margin-top: 8px; }
+}
+@media (max-width: 350px) { .wl-lost { font-size: 12px; gap: 4px; padding-left: 6px; } .wl-lost .wl-btn { font-size: 13px; padding: 0 7px; } .wl-hud { gap: 0 7px; font-size: 14px; } }
+@media (pointer: coarse) { .wl-btn, .wl-lost .wl-btn, .wl-map-head .wl-btn { min-height: 44px; } .wl-btn kbd { display: none; } }
+@media (max-height: 520px) {     /* a phone on its side: every line counts */
+  .arcade-body .arcade-stage { padding-top: 0; }
+  .wl-hud { height: 26px; }
+  .wl-bar { padding: 3px 4px; }
+}

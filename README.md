@@ -1,107 +1,97 @@
 # Warrior Legends
 
-Eight handcrafted lock-and-key rooms. Grab the keys. Every door costs one. Not every door is worth it.
+A turn-based puzzle-adventure in three hand-made worlds. Keys open doors. Fights have no luck in them: the number over a
+foe is exactly the health it will cost. Health and keys are both money, and every room asks where to spend them.
+Nothing moves until you do.
 
 Play: https://alikonainofficial.github.io/Warrior_Legends/
 
-Originally built while following Chris DeLeon's *Hands-On Intro to Game Programming*; rebuilt on the shared
-arcade cabinet shell used across the portfolio's games.
+18 rooms, 3 bosses, 18 relics. All pictures, music and sounds are made in code: there are no image or audio files, no
+libraries and no build step. To run it, open `index.html`.
 
 ## How to play
 
-- Move with the arrow keys or WASD (hold to keep walking). On phones, use the on-screen d-pad or tap a tile
-  next to the warrior.
-- Walking onto a key picks it up. Walking into a door spends one key and opens it. Reach the trophy.
-- Keys are scarce: in every room some door, or opening doors in the wrong order, leaves the trophy out of reach.
-  Press **R** to restart the room. **P** or **Esc** pauses.
-- A torch lights a few tiles around you. Tiles you have seen stay dimly visible (for the rest of the session),
-  and keys, doors and the trophy stay marked once seen, so a first attempt is exploration and later ones are routing.
+| Action | Keyboard | Mouse and touch |
+|---|---|---|
+| Move | Arrow keys or WASD; hold to keep walking | Swipe, and hold to keep walking. Direction buttons are in Settings on touch screens |
+| Travel | | Click or tap a tile. He walks there only if the way costs and changes nothing. Tapping a door, foe or item walks up to it; a second tap commits |
+| Undo | `Z` or `U` | Undo |
+| Hint | `H` | Hint. The first marks the next thing to go for, the second draws the way |
+| Restart, map | `R`, `M` | Restart, Map |
+| Pause | `P` or `Esc` | Pause |
+| What a foe costs, in words | | Hover, or press and hold |
 
-## Rooms and par
+Menus work with the arrow keys, `Tab`, `Enter` and `Esc`.
 
-| # | Room | Par |
-|---|------|-----|
-| 1 | The tour | 63 |
-| 2 | Two locks, one key | 14 |
-| 3 | Red herring | 24 |
-| 4 | Fork in the hall | 34 |
-| 5 | Long way round | 50 |
-| 6 | The vault | 62 |
-| 7 | Toll road | 36 |
-| 8 | The keeper | 57 |
+## Rules
 
-Par is the minimum number of moves found by the room checker plus 10%, rounded. Clearing a room unlocks the
-next; the start screen lets you pick any unlocked room. Clearing room 8 shows the run's total time and moves.
+- **Fights.** Walk into a foe to fight it. You strike first.
+  `hits = ceil(foe health / (your attack - foe defence))` and `cost = (hits - 1) x max(0, foe attack - your defence)`.
+  A heart beside the number is health you will lose, a skull means it would kill you, and a shield means you can't hurt it yet.
+- **You can never die by surprise.** A step that would kill you is refused, and a refused step costs nothing.
+- **Keys.** Brass keys fit brass doors, moon keys fit moon doors, and each door uses one up.
+- **Pickups.** Potion: health. Whetstone: +1 attack. Shield shard: +1 defence.
+- **Bosses.** Each ward you break makes its boss weaker.
+- **The Drowned Deep.** Currents carry you for one step. A lever turns them all around. Lantern Eyes hurt you in straight lines.
+- **The Ember Forge.** Crust holds once, then turns to lava. A bell mends all of it, once.
+- **Secrets.** Look for a hairline crack in a wall.
 
-## Modes
+If a room can no longer be won, the game says so and offers to rewind to the last moment it could. Undo is unlimited.
 
-- **Normal:** the timer starts on your first move and stops at the trophy. Best time and fewest moves are kept
-  per room.
-- **Deadline:** toggle it on the start screen. 30 seconds per room; the countdown turns coral under 10 s, and at 0
-  the room restarts. Deadline bests are kept separately.
+**Stars:** one for clearing a room, one for par steps or fewer without a hint, one for leaving with the relic. They can be
+earned on different tries. Clearing a room opens the next two; any four of a world's first five rooms open its boss; the
+boss opens the next world. Stars and bosses also unlock cloaks, which are only for looks.
 
-**Copy** on the results screen puts a share line on the clipboard:
-
-```
-🗝️ Warrior Legends · Room 3 · 14.8 s · 31 moves (par 28)
-🗝️ Warrior Legends · 8/8 rooms · 3:12.6 · 241 moves
-```
-
-## Saved data
-
-All in `localStorage`, via the shell's `Arcade.store`:
-
-| Key | Value |
-|-----|-------|
-| `arcade.warrior.best` | rooms cleared, 0–8 (shown on the portfolio card) |
-| `arcade.warrior.progress` | `{ unlocked, bests: { [room]: { ms, moves } }, deadlineBests: { [room]: ms } }` |
-| `arcade.warrior.plays` | rooms cleared, counted every time |
-
-In `bests`, `ms` and `moves` are each the room's best (they may come from different attempts).
+**Easy mode** in Settings starts each room with half as much health again. Everything still counts.
 
 ## Files
 
 ```
 index.html
-css/arcade-shell.css    shared cabinet shell (do not edit here; shared with the other arcade repos)
-js/arcade-shell.js      shared cabinet shell (same)
-js/rooms.js             ROOMS: 8 grids + name + par
-js/sprites.js           the warrior as character grids, rendered to offscreen canvases
-js/game.js              everything else
-images/                 tiles
-tools/check-rooms.js    room checker (Node, not loaded by the page)
+css/game.css            the game's look; loaded before the shell's
+css/arcade-shell.css    shared by all the arcade games: do not edit here
+js/arcade-shell.js      the same
+js/rules.js             every rule of play, as pure functions
+js/solver.js            finds the shortest way out of any position
+js/solver-worker.js     runs the solver away from the page, for hints and the "lost" notice
+js/rooms.js             the 3 worlds and 18 rooms
+js/art.js               every sprite
+js/scene.js             draws a room, the map and the title
+js/score.js             the music as notes
+js/sound.js             mixing, effects, ambience
+js/music.js             plays the score in layers that follow the danger
+js/ui.js                the page around the picture: numbers, buttons, menus
+js/game.js              the state of play and the loop
+docs/look/              reference pictures for the art
+docs/screenshots/       the finished game
 ```
 
-Plain static site: no build step, no dependencies, no network requests beyond its own files.
+## Tools
 
-## Room checker
-
-`tools/check-rooms.js` is a Node script (no dependencies). It runs an exhaustive breadth-first search over
-(tile, doors opened, keys collected) for every room in `js/rooms.js` and reports whether the room is solvable,
-its minimum moves and par, the fewest doors a solution opens, the keys in the room, and whether a wrong choice
-is possible (a reachable state from which the trophy can no longer be reached). It exits non-zero if a room is
-unsolvable, has unreachable floor, or its `par` is out of date. Run it after editing any room.
+They need Node and nothing else.
 
 ```
-node tools/check-rooms.js            # summary table
-node tools/check-rooms.js --paths    # also print a shortest route and an example trap
-node tools/check-rooms.js --json     # machine-readable
+node tools/test-rules.js                      tests of the rules and the score
+node tools/check-rooms.js [--paths]           proves every room can be won, checks pars, measures difficulty
+node tools/design-room.js room.json [secs]    places doors, foes and items in a map you draw
+tools/preview.html                            a bare view of every room; open it in a browser
 ```
 
-Current output:
+Run the first two after any change to a rule or a room. The page, the solver and the checker all use `js/rules.js`, so what
+the checker proves is what the player plays.
 
-```
-1. The tour             solvable   moves 57  par 63  doors 5/6  keys 6  decision
-2. Two locks, one key   solvable   moves 13  par 14  doors 1/2  keys 1  decision
-3. Red herring          solvable   moves 22  par 24  doors 2/5  keys 4  decision
-4. Fork in the hall     solvable   moves 31  par 34  doors 2/6  keys 3  decision
-5. Long way round       solvable   moves 45  par 50  doors 2/4  keys 2  decision
-6. The vault            solvable   moves 56  par 62  doors 5/6  keys 5  decision
-7. Toll road            solvable   moves 33  par 36  doors 5/8  keys 6  decision
-8. The keeper           solvable   moves 52  par 57  doors 6/8  keys 7  decision
+In the browser console: `WarriorLegends.goto('2.4')`, `WarriorLegends.play('RRUL')`, `WarriorLegends.debug()`.
 
-8 rooms, 8 with a door decision (a wrong door can lose the room), 0 problem(s).
-```
+## Saved data
 
-`doors 2/6` means the best solutions open 2 of the room's 6 doors; `decision` means some door choice (or order)
-leaves the trophy unreachable, so the room has to be planned rather than just walked.
+All in `localStorage`.
+
+| Key | Value |
+|---|---|
+| `arcade.warrior.save2` | `{ v: 2, rooms: { "w1-1": { best, stars, hinted } }, foes, cloak, settings }` |
+| `arcade.warrior.run` | `{ room, dirs, easy, hinted }`: the steps so far. Replaying them restores the position and every undo |
+| `arcade.warrior.best` | rooms cleared, 0 to 18 |
+| `arcade.warrior.plays` | rooms cleared, counted every time |
+| `arcade.warrior.progress` | left over from the old eight-room version. Never changed; if all eight were cleared, it unlocks a cloak |
+
+Originally built while following Chris DeLeon's *Hands-On Intro to Game Programming*.
