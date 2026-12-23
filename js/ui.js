@@ -1,0 +1,71 @@
+/*
+ * ui.js — everything in the page that is not the picture: the strip of numbers above the room, the buttons
+ * below it, short messages, and how big it all is. It knows nothing about rules. Defines the global UI.
+ */
+(function (root) {
+  'use strict';
+  var ART = root.ART, el = {}, stats = {}, sayTimer = 0, view = { w: 960, h: 704 };
+
+  function make(tag, cls, parent) { var e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; }
+  function heart() {
+    var s = new ART.Sprite(24, 24), c = ART.R.red;
+    s.ball(8, 9, 5.4, 5.2, c, .1).ball(16, 9, 5.4, 5.2, c, .02).poly([[3, 10.5], [21, 10.5], [12, 21]], c, .7, .35).dot(6, 6, '#ffffff', 2, 2); return s.render();
+  }
+  function sword() {
+    var s = new ART.Sprite(24, 24);
+    s.limb(9, 15, 1.7, 20, 4, 1.2, ART.R.steel, .3).limb(5.5, 12.5, 1.3, 11.5, 18.5, 1.3, ART.R.brass, .1).limb(7.5, 16.5, 1.3, 4, 20, 1.3, ART.R.leather, .15); return s.render();
+  }
+  var ICONS = [['hp', 'Health', heart], ['atk', 'Attack', sword], ['def', 'Defence', function () { return ART.item('d'); }],
+    ['k', 'Brass keys', function () { return ART.item('k'); }], ['m', 'Moon keys', function () { return ART.item('m'); }]];
+
+  // buttons: [{ id, label, key, onClick }]
+  function init(opts) {
+    view = { w: opts.width, h: opts.height };
+    el.frame = document.querySelector('.arcade-frame'); el.canvas = el.frame.querySelector('canvas'); el.stage = document.querySelector('.arcade-stage');
+    el.hud = make('div', 'wl-hud'); el.stage.insertBefore(el.hud, el.frame);
+    ICONS.forEach(function (i) {
+      var s = make('span', 'wl-stat', el.hud); s.title = i[1]; s.appendChild(i[2]()).setAttribute('aria-hidden', 'true');
+      make('span', 'wl-sr', s).textContent = i[1]; stats[i[0]] = { box: s, val: make('b', '', s) };
+    });
+    var t = make('span', 'wl-stat', el.hud); make('span', '', t).textContent = 'Steps'; stats.steps = { box: t, val: make('b', '', t) }; stats.par = make('span', '', t);
+    el.bar = make('div', 'wl-bar'); el.frame.after(el.bar); el.buttons = {};
+    opts.buttons.forEach(function (b) {
+      var x = make('button', 'wl-btn', el.bar); x.type = 'button'; x.textContent = b.label; if (b.key) make('kbd', '', x).textContent = b.key;
+      x.addEventListener('click', b.onClick); el.buttons[b.id] = x;
+    });
+    el.say = make('div', 'wl-say', el.frame); el.live = make('div', 'wl-sr', el.stage); el.live.setAttribute('aria-live', 'polite');
+    root.addEventListener('resize', layout); layout();
+  }
+
+  // The canvas grows to fit the window. Where it costs little, its size is rounded so that one art pixel is a whole
+  // number of screen pixels; otherwise a picture shown smaller than it was drawn is smoothed.
+  function layout() {
+    var rest = el.stage.offsetHeight - el.frame.offsetHeight, dpr = root.devicePixelRatio || 1, ratio = view.w / view.h, art = view.w / 2;
+    var w = Math.min(root.innerWidth, 1440, Math.max(180, root.innerHeight - rest) * ratio), k = Math.floor(w * dpr / art + 0.01), snap = k * art / dpr;
+    if (snap >= w * 0.84) w = snap;
+    document.documentElement.style.setProperty('--wl-w', w + 'px');
+    el.canvas.classList.toggle('wl-smooth', w * dpr < view.w - 1);
+  }
+
+  function hud(s, par) {
+    ['hp', 'atk', 'def', 'k', 'm'].forEach(function (n) { if (stats[n].val.textContent !== String(s[n])) stats[n].val.textContent = s[n]; });
+    stats.k.box.classList.toggle('wl-none', !s.k); stats.m.box.classList.toggle('wl-none', !s.m);
+    stats.steps.val.textContent = s.steps; stats.par.textContent = par ? '/ par ' + par : '';
+  }
+  function title(text) { document.querySelector('.arcade-title').textContent = text; }
+  function theme(bg) { document.documentElement.style.setProperty('--wl-bg', bg); }
+  function enable(id, on) { el.buttons[id].disabled = !on; }
+
+  // A short line beside the hero. x, y: 0..1 across the canvas. Also read out by screen readers.
+  function say(text, x, y) {
+    announce(text); el.say.textContent = text; clearTimeout(sayTimer);
+    if (!text) { el.say.classList.remove('wl-on'); return; }
+    var W = el.frame.clientWidth, half = el.say.offsetWidth / 2 + 4;
+    el.say.style.left = Math.max(half, Math.min(W - half, x * W)) + 'px'; el.say.style.top = Math.min(el.frame.clientHeight - el.say.offsetHeight - 2, y * el.frame.clientHeight) + 'px';
+    el.say.classList.add('wl-on'); sayTimer = setTimeout(function () { el.say.classList.remove('wl-on'); }, 1700);
+  }
+  function hush() { clearTimeout(sayTimer); el.say.classList.remove('wl-on'); }
+  function announce(text) { el.live.textContent = text; }
+
+  root.UI = { init: init, layout: layout, hud: hud, title: title, theme: theme, enable: enable, say: say, hush: hush, announce: announce };
+})(window);

@@ -1,0 +1,68 @@
+/*
+ * game.css — Warrior Legends' own look. Loaded before arcade-shell.css, which is shared and never edited,
+ * so every override here uses a more specific selector. js/ui.js sets --wl-w (the canvas width) and --wl-bg.
+ */
+.arcade-html .arcade-body {
+  background: var(--wl-bg, #0b0a14); transition: background 0.4s; justify-content: flex-start; min-height: 100dvh; box-sizing: border-box;
+  font-family: "Pixelify Sans", "Silkscreen", "Courier New", monospace; overflow-x: hidden;
+}
+.arcade-html { --wl-ink: #0b0a14; --wl-line: #4a4a72; --wl-text: #eef3ec; --wl-dim: #a9adc9; --wl-gold: #f0c25e; }
+.arcade-html:has(.arcade-body) { background: #0b0a14; }
+
+.arcade-body .arcade-stage { width: var(--wl-w, 960px); max-width: 100vw; gap: 0; padding: 6px 0 0; margin: auto; }
+.arcade-body .arcade-top { font-size: 13px; line-height: 26px; height: 26px; gap: 10px; padding: 0 4px; }
+.arcade-body .arcade-top .arcade-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arcade-body .arcade-top .arcade-back { color: var(--wl-dim); white-space: nowrap; }
+.arcade-body .arcade-top .arcade-back:hover { color: var(--wl-gold); }
+.arcade-body .arcade-top .arcade-mute { padding: 0 8px; height: 24px; font-size: 12px; border-radius: 0; border-color: var(--wl-line); color: var(--wl-dim); white-space: nowrap; }
+.arcade-body .arcade-stage > .arcade-hud { display: none; }              /* the game draws its own strip */
+.arcade-body .arcade-stage > .arcade-frame { padding: 0; border-radius: 0; box-shadow: none; background: transparent; aspect-ratio: auto !important; }
+.arcade-body .arcade-frame > canvas { border-radius: 0; background: transparent; }
+.arcade-body .arcade-frame > canvas.wl-smooth { image-rendering: auto; } /* shown smaller than drawn: even pixels beat sharp ones */
+.arcade-body .arcade-frame > canvas:focus-visible { outline: 2px solid var(--wl-gold); outline-offset: 2px; }
+
+/* the strip above the room */
+.wl-hud { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 20px; height: 38px; font-size: 18px; color: var(--wl-text); white-space: nowrap; }
+.wl-hud .wl-stat { display: inline-flex; align-items: center; gap: 6px; }
+.wl-hud .wl-stat b { color: var(--wl-gold); font-weight: 700; min-width: 1ch; }
+.wl-hud .wl-stat canvas { width: 24px; height: 24px; image-rendering: pixelated; }
+.wl-hud .wl-none { opacity: 0.45; }
+.wl-hud .wl-low b { color: #ff7a6b; }
+
+/* the strip below the room */
+.wl-bar { display: flex; justify-content: center; gap: 8px; padding: 6px 4px; min-height: 40px; box-sizing: content-box; }
+.wl-btn {
+  font: 700 16px/1 "Pixelify Sans", "Silkscreen", "Courier New", monospace; color: var(--wl-text); background: #1d1c30; cursor: pointer;
+  border: 2px solid var(--wl-line); border-radius: 0; padding: 0 16px; min-height: 40px; min-width: 44px; box-shadow: inset 0 2px 0 #35345a, inset 0 -3px 0 #12111f; touch-action: manipulation;
+}
+.wl-btn:hover { border-color: var(--wl-gold); }
+.wl-btn:active { box-shadow: inset 0 3px 0 #12111f; }
+.wl-btn:focus-visible { outline: 3px solid var(--wl-gold); outline-offset: 2px; }
+.wl-btn:disabled { opacity: 0.45; cursor: default; border-color: var(--wl-line); }
+.wl-btn kbd { font: inherit; color: var(--wl-gold); margin-left: 6px; }
+
+/* short reasons, shown beside the hero */
+.wl-say {
+  position: absolute; z-index: 2; transform: translate(-50%, 0); pointer-events: none; padding: 5px 10px; font-size: 15px; line-height: 1.25; text-align: center; width: max-content; max-width: 260px;
+  background: var(--wl-ink); color: #ffd9a0; border: 2px solid #6b5030; opacity: 0; transition: opacity 0.15s;
+}
+.wl-say.wl-on { opacity: 1; }
+.wl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the shell's overlay and toast in the game's own type */
+.arcade-body .arcade-frame > .arcade-overlay { inset: 0; border-radius: 0; background: rgba(8, 7, 16, 0.78); }
+.arcade-body .arcade-overlay .arcade-overlay-line, .arcade-body .arcade-overlay .arcade-kicker, .arcade-body .arcade-overlay .arcade-btn, .arcade-body .arcade-stage > .arcade-toast {
+  font-family: "Pixelify Sans", "Silkscreen", "Courier New", monospace;
+}
+.arcade-body .arcade-overlay .arcade-overlay-title { color: var(--wl-gold); }
+
+@media (max-width: 600px), (max-height: 520px) {
+  .wl-hud { font-size: 16px; gap: 0 12px; }
+  .wl-hud .wl-stat { gap: 3px; }
+  .wl-hud .wl-stat canvas { width: 20px; height: 20px; }
+  .wl-btn { min-height: 44px; }
+  .wl-btn kbd { display: none; }
+  .arcade-body .arcade-top .arcade-back { font-size: 0; }
+  .arcade-body .arcade-top .arcade-back::before { content: "\2190 Club"; font-size: 13px; }
+}
+@media (pointer: coarse) { .wl-btn { min-height: 44px; } .wl-btn kbd { display: none; } }
