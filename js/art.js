@@ -340,48 +340,51 @@ function golem(a) {
   s.poly([[15 + v, 9 + y], [19 + v, 10.6 + y], [15 + v, 12.6 + y]], R.ember, 1.1, 1).poly([[25 + v, 9 + y], [21 + v, 10.6 + y], [25 + v, 12.6 + y]], R.ember, 1.1, 1); s.lit = false;
   return s.render('#0c0810');
 }
-// bosses: 96x96, feet at y = 92
+// bosses: 96x96, feet at y = 92. hit: the weapon comes down in front of him, on 128x120. hurt: reeling, eyes dim
+function bulk(a) { var s = new Sprite(a.hit ? 128 : 96, a.hit ? 120 : 96); if (a.hit) s.ox = 16; return s; }
 function boneKing(a) {
-  var s = new Sprite(96, 96), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.4;
-  s.poly([[22, 34 + y], [74, 34 + y], [88, 92], [66, 88], [48, 93], [30, 88], [8, 92]], R.violet, .42, .06);
+  a = a || {}; var k = a.hit, u = a.hurt, s = bulk(a), y = k ? 3 : u ? 3 : Math.sin((a.t || 0) * 6.283) * 1.4, i, h = u ? 5 : 0, H = y - (u ? 2 : 0), f = k ? 5 : 0;
+  s.poly([[22, 34 + y], [74, 34 + y], [88 + f, 92], [66, 88], [48, 93], [30, 88], [8 - f, 92]], R.violet, .42, .06);
   s.ball(48, 58 + y, 21, 20, R.iron, .04).poly([[40, 44 + y], [56, 44 + y], [54, 84 + y], [42, 84 + y]], R.violet, .75, .3);
-  for (var i = 0; i < 4; i++) s.limb(34 + i, 48 + i * 6 + y, 1.9, 62 - i, 48 + i * 6 + y, 1.9, R.bone, .02);
+  for (i = 0; i < 4; i++) s.limb(34 + i, 48 + i * 6 + y, 1.9, 62 - i, 48 + i * 6 + y, 1.9, R.bone, .02);
   s.ball(24, 40 + y, 13, 10.6, R.iron, .14).ball(72, 40 + y, 13, 10.6, R.iron, .14);
   [[14, 33, 6, 20], [22, 29, 18, 14], [74, 29, 78, 14], [82, 33, 90, 20]].forEach(function (q) { s.limb(q[0], q[1] + y, 3, q[2], q[3] + y, 1, R.bone); });
-  s.limb(18, 46 + y, 4, 12, 62 + y, 3.4, R.bone).ball(12, 64 + y, 4.6, 4.6, R.bone).limb(78, 46 + y, 4, 83, 60 + y, 3.4, R.bone).ball(83, 62 + y, 4.6, 4.6, R.bone);
-  s.limb(83, 90, 2, 84, 16 + y, 2, R.iron, .1).poly([[70, 16 + y], [84, 6 + y], [94, 12 + y], [95, 28 + y], [86, 22 + y], [76, 24 + y]], R.steel, 1, .35);
-  s.ball(48, 26 + y, 14.6, 14, R.bone, .05).poly([[40, 34 + y], [56, 34 + y], [54, 44 + y], [42, 44 + y]], R.bone, .62, .36);
-  s.ball(42, 26 + y, 4, 5, R.violet, -.6).ball(54.4, 26 + y, 4, 5, R.violet, -.6).ball(42, 27 + y, 1.8, 2.2, R.ghost, .5).ball(54.4, 27 + y, 1.8, 2.2, R.ghost, .5).dot(47, 32 + y, '#2a1c30', 3, 3);
-  for (i = 0; i < 5; i++) s.dot(42 + i * 3, 38 + y, '#40364a', 1, 5);
-  s.poly([[33, 17 + y], [63, 17 + y], [64, 11 + y], [66, 1 + y], [58, 9 + y], [55, -1 + y + 1], [48, 8 + y], [41, 0 + y], [38, 9 + y], [30, 1 + y], [32, 11 + y]], R.brass, .95, .4);
-  s.ball(48, 13.5 + y, 2.6, 2.4, R.red, .2).ball(38, 14 + y, 1.7, 1.7, R.ghost, .2).ball(58, 14 + y, 1.7, 1.7, R.ghost, .2);
+  if (!k) s.limb(18, 46 + y, 4, u ? 6 : 12, (u ? 54 : 62) + y, 3.4, R.bone).ball(u ? 5 : 12, (u ? 54 : 64) + y, 4.6, 4.6, R.bone).limb(78, 46 + y, 4, 83, 60 + y, 3.4, R.bone).ball(83, 62 + y, 4.6, 4.6, R.bone).limb(83, 90, 2, 84, 16 + y, 2, R.iron, .1).poly([[70, 16 + y], [84, 6 + y], [94, 12 + y], [95, 28 + y], [86, 22 + y], [76, 24 + y]], R.steel, 1, .35);
+  s.ball(48 + h, 26 + H, 14.6, 14, R.bone, .05).poly([[40 + h, 34 + H], [56 + h, 34 + H], [54 + h, (k || u ? 48 : 44) + H], [42 + h, (k || u ? 48 : 44) + H]], R.bone, .62, .36);
+  s.ball(42 + h, 26 + H, 4, 5, R.violet, -.6).ball(54.4 + h, 26 + H, 4, 5, R.violet, -.6); s.lit = true; s.ball(42 + h, 27 + H, k ? 2.8 : 1.8, k ? 3 : u ? 1.2 : 2.2, R.ghost, u ? .1 : .5).ball(54.4 + h, 27 + H, k ? 2.8 : 1.8, k ? 3 : u ? 1.2 : 2.2, R.ghost, u ? .1 : .5); s.lit = false; s.dot(47 + h, 32 + H, '#2a1c30', 3, 3);
+  for (i = 0; i < 5; i++) s.dot(42 + i * 3 + h, 38 + H, '#40364a', 1, k || u ? 8 : 5);
+  s.poly([[33, 17], [63, 17], [64, 11], [66, 1], [58, 9], [55, 0], [48, 8], [41, 0], [38, 9], [30, 1], [32, 11]].map(function (q) { return [q[0] + h * 1.3, q[1] + H + (u ? (q[0] - 48) * .12 : 0)]; }), R.brass, .95, .4);
+  s.ball(48 + h * 1.3, 13.5 + H, 2.6, 2.4, R.red, .2).ball(38 + h * 1.3, 14 + H, 1.7, 1.7, R.ghost, .2).ball(58 + h * 1.3, 14 + H, 1.7, 1.7, R.ghost, .2);
+  if (k) s.limb(58, 36, 2, 48, 104, 2, R.iron, .12).poly([[24, 92], [40, 84], [56, 86], [72, 96], [74, 108], [60, 102], [48, 114], [36, 102], [22, 106]], R.steel, 1.1, .4).limb(76, 46, 4.4, 62, 58, 3.6, R.bone).ball(57, 58, 5, 4.8, R.bone, .05).limb(20, 46, 4.4, 40, 70, 3.6, R.bone).ball(51, 72, 5, 4.8, R.bone, .05).limb(40, 70, 3.4, 49, 72, 3.2, R.bone);
   return s.render();
 }
 
 function warden(a) {
-  var s = new Sprite(96, 96), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.4, w = Math.sin(((a && a.t) || 0) * 6.283 + 1) * 2, i;
-  for (i = 0; i < 7; i++) s.limb(18 + i * 10, 62 + y, 4, 12 + i * 12 + (i & 1 ? w : -w), 91, 2, R.moss, -.08);
-  s.ball(48, 60 + y, 27, 25, R.teal, -.08).limb(24, 42 + y, 8, 13, 66 + y, 7, R.teal, -.04).limb(72, 42 + y, 8, 82, 62 + y, 7, R.teal, -.04);
-  s.ball(24, 40 + y, 11, 9, R.brass, 0).ball(72, 40 + y, 11, 9, R.brass, 0).ball(12, 70 + y, 7, 6.4, R.brass, -.05).ball(83, 66 + y, 7, 6.4, R.brass, -.05);
-  s.ball(48, 62 + y, 12, 12, R.brass, -.05).ball(48, 62 + y, 8.4, 8.4, R.ghost, .1).limb(48, 55 + y, 1, 48, 69 + y, 1, R.iron).limb(41, 62 + y, 1, 55, 62 + y, 1, R.iron);
-  s.limb(84, 12 + y, 2.6, 84, 78 + y, 2.6, R.iron, .12).ball(84, 9 + y, 5, 5, R.iron, .15).limb(75, 21 + y, 2, 93, 21 + y, 2, R.iron, .12).limb(84, 80 + y, 3, 71, 71 + y, 2, R.iron, .12).limb(84, 80 + y, 3, 95, 71 + y, 2, R.iron, .12);
-  s.ball(48, 27 + y, 21, 20, R.brass, .02).ball(48, 28 + y, 14, 13, R.iron, .06).ball(48, 28 + y, 11.4, 10.6, R.ghost, -.22).ball(43, 28 + y, 2.6, 3.4, R.ghost, .8).ball(53, 28 + y, 2.6, 3.4, R.ghost, .8);
-  s.limb(48, 15 + y, 1.2, 48, 41 + y, 1.2, R.iron, .1).ball(27.4, 28 + y, 3.4, 5.6, R.brass, .08).ball(68.6, 28 + y, 3.4, 5.6, R.brass, .08);
-  for (i = 0; i < 8; i++) { var t = i / 8 * 6.283; s.ball(48 + Math.cos(t) * 17.4, 28 + y + Math.sin(t) * 16.4, 1.7, 1.7, R.brass, .3); }
-  s.ball(48, 6.6 + y, 7, 3.6, R.brass, .12).ball(37, 12 + y, 4, 3, R.moss, .1).ball(62, 14 + y, 3, 2.4, R.crab, .1).ball(34, 46 + y, 3.4, 2.6, R.moss, .1);
+  a = a || {}; var k = a.hit, u = a.hurt, s = bulk(a), y = k ? 3 : u ? 3 : Math.sin((a.t || 0) * 6.283) * 1.4, w = Math.sin((a.t || 0) * 6.283 + 1) * 2, i, h = u ? 5 : 0, H = y - (u ? 1 : 0), f = k ? 4 : 0;
+  for (i = 0; i < 7; i++) s.limb(18 + i * 10, 62 + y, 4, 12 + i * 12 + (i & 1 ? w : -w) + (i - 3) * f * .5, 91, 2, R.moss, -.08);
+  s.ball(48, 60 + y, 27, 25, R.teal, -.08); if (!k) s.limb(24, 42 + y, 8, u ? 6 : 13, (u ? 58 : 66) + y, 7, R.teal, -.04).limb(72, 42 + y, 8, 82, 62 + y, 7, R.teal, -.04);
+  s.ball(24, 40 + y, 11, 9, R.brass, 0).ball(72, 40 + y, 11, 9, R.brass, 0); if (!k) s.ball(u ? 7 : 12, (u ? 62 : 70) + y, 7, 6.4, R.brass, -.05).ball(83, 66 + y, 7, 6.4, R.brass, -.05);
+  s.ball(48, 62 + y, 12, 12, R.brass, -.05); s.lit = !u; s.ball(48, 62 + y, 8.4, 8.4, R.ghost, u ? -.25 : .1); s.lit = false; s.limb(48, 55 + y, 1, 48, 69 + y, 1, R.iron).limb(41, 62 + y, 1, 55, 62 + y, 1, R.iron);
+  if (!k) s.limb(84, 12 + y, 2.6, 84, 78 + y, 2.6, R.iron, .12).ball(84, 9 + y, 5, 5, R.iron, .15).limb(75, 21 + y, 2, 93, 21 + y, 2, R.iron, .12).limb(84, 80 + y, 3, 71, 71 + y, 2, R.iron, .12).limb(84, 80 + y, 3, 95, 71 + y, 2, R.iron, .12);
+  s.ball(48 + h, 27 + H, 21, 20, R.brass, .02).ball(48 + h, 28 + H, 14, 13, R.iron, .06).ball(48 + h, 28 + H, 11.4, 10.6, R.ghost, u ? -.4 : -.22); s.lit = true; s.ball(43 + h, 28 + H, k ? 3.4 : 2.6, k ? 4.2 : u ? 1.4 : 3.4, R.ghost, u ? .2 : .8).ball(53 + h, 28 + H, k ? 3.4 : 2.6, k ? 4.2 : u ? 1.4 : 3.4, R.ghost, u ? .2 : .8); s.lit = false;
+  s.limb(48 + h, 15 + H, 1.2, 48 + h, 41 + H, 1.2, R.iron, .1).ball(27.4 + h, 28 + H, 3.4, 5.6, R.brass, .08).ball(68.6 + h, 28 + H, 3.4, 5.6, R.brass, .08);
+  for (i = 0; i < 8; i++) { var t = i / 8 * 6.283; s.ball(48 + h + Math.cos(t) * 17.4, 28 + H + Math.sin(t) * 16.4, 1.7, 1.7, R.brass, .3); }
+  s.ball(48 + h, 6.6 + H, 7, 3.6, R.brass, .12).ball(37 + h, 12 + H, 4, 3, R.moss, .1).ball(62 + h, 14 + H, 3, 2.4, R.crab, .1).ball(34, 46 + y, 3.4, 2.6, R.moss, .1);
+  if (u) s.limb(40 + h, 20 + H, .6, 46 + h, 27 + H, .6, R.ghost, .7).limb(46 + h, 27 + H, .6, 43 + h, 34 + H, .6, R.ghost, .7);
+  if (k) s.limb(58, 48, 3, 48, 104, 3, R.iron, .14).limb(38, 56, 2.2, 74, 62, 2.2, R.iron, .14).limb(48, 107, 3.6, 28, 92, 2.6, R.iron, .16).limb(48, 107, 3.6, 69, 95, 2.6, R.iron, .16).poly([[22, 94], [27, 84], [34, 93]], R.iron, 1, .6).poly([[63, 95], [72, 86], [75, 98]], R.iron, .9, .5).limb(73, 44, 8, 66, 64, 7, R.teal, -.04).ball(59, 68, 7, 6.4, R.brass, 0).limb(23, 44, 8, 36, 74, 7, R.teal, -.04).ball(49, 82, 7, 6.4, R.brass, 0);
   return s.render('#061018');
 }
 function titan(a) {
-  var s = new Sprite(96, 96), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.2;
-  s.limb(34, 72, 10, 31, 86, 10, R.slag, -.02).limb(62, 72, 10, 65, 86, 10, R.slag, -.02);
-  s.ball(48, 52 + y, 31, 27, R.slag, .02).ball(48, 54 + y, 14, 14, R.iron, .1).ball(48, 54 + y, 10.6, 10.6, R.ember, .3).ball(48, 55 + y, 5.6, 5.6, R.ember, .8);
-  for (var i = -1; i < 2; i++) s.limb(48 + i * 6, 44 + y, 1.3, 48 + i * 6, 65 + y, 1.3, R.iron, .1);
-  s.ball(15, 38 + y, 13, 12, R.slag, .08).ball(81, 38 + y, 13, 12, R.slag, .08).limb(12, 46 + y, 8, 10, 68 + y, 10, R.slag, .02).limb(84, 46 + y, 8, 86, 66 + y, 9, R.slag, .02);
-  s.limb(86, 90, 2.6, 86, 24 + y, 2.6, R.iron, .15).poly([[70, 8 + y], [95, 8 + y], [95, 27 + y], [70, 27 + y]], R.iron, 1, .45).poly([[68, 5 + y], [73, 5 + y], [73, 30 + y], [68, 30 + y]], R.brass, .9, .4);
-  s.ball(48, 21 + y, 15, 13, R.slag, .08).limb(35, 14 + y, 4.6, 24, 3 + y, 1.6, R.iron, .15).limb(61, 14 + y, 4.6, 66, 2 + y, 1.6, R.iron, .15);
-  s.poly([[37, 18 + y], [46, 22 + y], [45, 26 + y], [37, 24 + y]], R.ember, 1.2, 1).poly([[59, 18 + y], [50, 22 + y], [51, 26 + y], [59, 24 + y]], R.ember, 1.2, 1).poly([[40, 29 + y], [56, 29 + y], [53, 33 + y], [43, 33 + y]], R.ember, .9, .6);
-  for (i = 0; i < 4; i++) s.dot(42 + i * 4, 29 + y, '#17121b', 2, 3);
-  [[27, 42, 33, 50], [33, 50, 30, 60], [69, 42, 63, 50], [63, 50, 67, 62], [10, 34, 16, 41], [16, 41, 12, 47], [80, 33, 86, 42], [8, 62, 14, 69], [34, 76, 31, 84], [63, 76, 66, 84]].forEach(function (q) { s.limb(q[0], q[1] + y, 1, q[2], q[3] + y, 1, R.ember, .45); });
+  a = a || {}; var k = a.hit, u = a.hurt, s = bulk(a), y = k ? 3 : u ? 3 : Math.sin((a.t || 0) * 6.283) * 1.2, h = u ? 5 : 0, H = y - (u ? 2 : 0), i;
+  s.limb(34, 72, 10, k ? 27 : 31, 86, 10, R.slag, -.02).limb(62, 72, 10, k ? 69 : 65, 86, 10, R.slag, -.02);
+  s.ball(48, 52 + y, 31, 27, R.slag, .02).ball(48, 54 + y, 14, 14, R.iron, .1); s.lit = true; s.ball(48, 54 + y, 10.6, 10.6, R.ember, u ? -.1 : .3).ball(48, 55 + y, 5.6, 5.6, R.ember, u ? .3 : .8); s.lit = false;
+  for (i = -1; i < 2; i++) s.limb(48 + i * 6, 44 + y, 1.3, 48 + i * 6, 65 + y, 1.3, R.iron, .1);
+  s.ball(15, 38 + y, 13, 12, R.slag, .08).ball(81, 38 + y, 13, 12, R.slag, .08); if (!k) s.limb(12, 46 + y, 8, u ? 9 : 10, (u ? 58 : 68) + y, 10, R.slag, .02).limb(84, 46 + y, 8, 86, 66 + y, 9, R.slag, .02).limb(86, 90, 2.6, 86, 24 + y, 2.6, R.iron, .15).poly([[70, 8 + y], [95, 8 + y], [95, 27 + y], [70, 27 + y]], R.iron, 1, .45).poly([[68, 5 + y], [73, 5 + y], [73, 30 + y], [68, 30 + y]], R.brass, .9, .4);
+  s.ball(48 + h, 21 + H, 15, 13, R.slag, .08).limb(35 + h, 14 + H, 4.6, 24 + h, 3 + H, 1.6, R.iron, .15).limb(61 + h, 14 + H, 4.6, 66 + h, 2 + H, 1.6, R.iron, .15); s.lit = true; var e = u ? .5 : 1.2;
+  s.poly([[37 + h, 18 + H], [46 + h, 22 + H], [45 + h, 26 + H], [37 + h, 24 + H]], R.ember, e, e - .2).poly([[59 + h, 18 + H], [50 + h, 22 + H], [51 + h, 26 + H], [59 + h, 24 + H]], R.ember, e, e - .2).poly([[40 + h, 29 + H], [56 + h, 29 + H], [53 + h, (k ? 36 : 33) + H], [43 + h, (k ? 36 : 33) + H]], R.ember, .9, .6); s.lit = false;
+  for (i = 0; i < 4; i++) s.dot(42 + i * 4 + h, 29 + H, '#17121b', 2, 3); s.lit = true;
+  [[27, 42, 33, 50], [33, 50, 30, 60], [69, 42, 63, 50], [63, 50, 67, 62], [10, 34, 16, 41], [16, 41, 12, 47], [80, 33, 86, 42], [34, 76, 31, 84], [63, 76, 66, 84]].concat(k ? [] : [[8, 62, 14, 69]]).concat(u ? [[40, 34, 34, 44], [58, 70, 66, 76], [24, 56, 34, 66]] : []).forEach(function (q) { s.limb(q[0], q[1] + y, 1, q[2], q[3] + y, 1, R.ember, u ? .7 : .45); }); s.lit = false;
+  if (k) s.limb(56, 46, 3, 49, 96, 3, R.iron, .16).poly([[24, 88], [72, 88], [72, 112], [24, 112]], R.iron, 1.05, .45).poly([[20, 85], [28, 85], [28, 115], [20, 115]], R.brass, .95, .4).poly([[68, 85], [76, 85], [76, 115], [68, 115]], R.brass, .85, .35).limb(82, 44, 8.4, 70, 62, 8, R.slag, .02).ball(60, 66, 9, 8, R.slag, .08).limb(14, 44, 8.4, 28, 70, 8, R.slag, .02).ball(44, 78, 9, 8, R.slag, .08);
   return s.render('#0c0810');
 }
 

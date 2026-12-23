@@ -75,7 +75,7 @@
     UI.name(cur.label); UI.theme(SCENE.LOOK[cur.world.id].page); UI.announce(cur.label); forget(); settle(); cam = camGoal(); if (was !== 'stage') { save(); think(); }
   }
   function restart() { if (mode === 'room') { load(cur); score(); SOUND.play('undo'); } }
-  function play(entry, path, was) { mode = 'room'; UI.mode('room'); load(entry, path, was); score(); document.getElementById('gameCanvas').focus({ preventScroll: true }); }
+  function play(entry, path, was) { mode = 'room'; UI.mode('room'); load(entry, path, was); score(); if (P.boss && !path) speaks(0); document.getElementById('gameCanvas').focus({ preventScroll: true }); }
   function save() { A.store.set('run', { room: cur.id, dirs: s.done ? '' : dirs, easy: runEasy, hinted: hinted && !s.done }); }
 
   // ------------------------------------------------------------ play
@@ -89,8 +89,8 @@
     if (instant) settle(); else { anim = script(o.events); vis = copy(from); UI.enable('undo', true); }
     return true;
   }
-  function undo() { calm(); if (!hist.length) return; SOUND.play('undo'); s = hist.pop(); dirs = dirs.slice(0, -1); leaving = 0; UI.hush(); clearHint(); save(); settle(); think(); }
-  function calm() { if (view) view.acts = {}; hurt = 0; anim = null; buffer = null; travel = []; nudge = null; stuck = null; }
+  function undo() { calm(); if (!hist.length) return; UI.speak(''); SOUND.play('undo'); s = hist.pop(); dirs = dirs.slice(0, -1); leaving = 0; UI.hush(); clearHint(); save(); settle(); think(); }
+  function calm() { if (view) { view.acts = {}; view.fall = null; view.snaps = []; } hurt = 0; anim = null; buffer = null; travel = []; nudge = null; stuck = null; }
 
   function refuse(o, dir) {
     var ch = P.cells[o.at], why = { locked: ch === 'M' ? 'Needs a moon key' : 'Needs a brass key', armoured: 'Your blade can\u2019t hurt it yet', gaze: 'That step would kill you',
@@ -177,13 +177,16 @@
     b.done = true;
     var d = RU.DIRS[leg.dir], x = leg.from % P.cols * T + 16, y = Math.floor(leg.from / P.cols) * T;
     if (!hurry) SOUND.play(b.back ? 'back' : leg.fight.foe === 'B' && !b.last ? 'bosshurt' : 'hit', leg.beats.indexOf(b) >> 1);
-    if (b.back) { vis.hp -= b.lose; hurt = still.matches || hurry ? 0 : 110; if (b.lose && !hurry) view.float('-' + b.lose, x - d[0] * 8, y - 18); view.happen({ t: 'strike', i: leg.from, back: true }); UI.hud(vis, knowsPar() && cur.room.par); return; }
+    if (b.back) { vis.hp -= b.lose; hurt = still.matches || hurry ? 0 : 110; if (b.lose && !hurry) view.float('-' + b.lose, x - d[0] * 8 + (d[1] ? (leg.beats.indexOf(b) & 2 ? 22 : -22) : 0), y - 18 + Math.abs(d[1]) * 12); view.happen({ t: 'strike', i: leg.from, back: true }); UI.hud(vis, knowsPar() && cur.room.par); return; }
     if (b.last) { vis.hp = leg.hp; happen(leg.fight); if (hurry && leg.fight.cost) view.float('-' + leg.fight.cost, x, y - 18); } else view.happen({ t: 'strike', i: leg.at });
     if (!hurry && !still.matches) { A.fx.hitstop(b.last ? 60 : 42); if (book.settings.shake) A.fx.shake(b.last ? 5 : 2, b.last ? 140 : 80); }
   }
+  // One line as he comes in and one as he falls. A caption over the bottom wall; nothing waits for it.
+  var SAYS = { crypt: ['Kneel. Everyone does, in time.', 'Then carry the crown. It is heavier than it looks.'], deep: ['The water keeps what I give it.', 'Let it out. Let it all out.'], forge: ['I held the fire so that you would never need to.', 'Your turn, small one.'] };
+  function speaks(n) { UI.speak(P.boss.name, SAYS[cur.world.id][n]); }
   var TAKE = { k: 'key', m: 'moonkey', h: 'potion', a: 'whetstone', d: 'shield', R: 'relic', D: 'door', M: 'moondoor', w: 'ward', b: 'bell' };
   function noise(e) {
-    if (e.t === 'take') SOUND.play(TAKE[e.ch]); else if (e.t === 'fight') SOUND.play(cur.world.id + e.foe); else if (e.t === 'lever') SOUND.play('lever'); else if (e.t === 'crumble') SOUND.play('crack'); else if (e.t === 'gaze') SOUND.play('stare');
+    if (e.t === 'take') { SOUND.play(TAKE[e.ch]); if (e.ch === 'w' && P.boss && !RU.has(P, vis.mask, P.bit[view.throne])) SOUND.play('bosshurt'); } else if (e.t === 'fight') SOUND.play(cur.world.id + e.foe); else if (e.t === 'lever') SOUND.play('lever'); else if (e.t === 'crumble') SOUND.play('crack'); else if (e.t === 'gaze') SOUND.play('stare');
   }
   function happen(e) {
     noise(e);
@@ -197,6 +200,7 @@
     if (e.t === 'take' && e.ch === 'h') view.float('+' + P.potion, e.i % P.cols * T + 16, Math.floor(e.i / P.cols) * T - 18, '#9df0b0');
     if (e.t === 'lever') vis.flip = 1 - vis.flip;
     if (e.t === 'fight') { var id = cur.world.id + e.foe; if (book.foes.indexOf(id) < 0) { book.foes.push(id); keep(); } }
+    if (e.t === 'fight' && e.foe === 'B') speaks(1);
     if (e.t === 'gaze') hurt = 240;
     view.happen(e); view.s = vis; UI.hud(vis, knowsPar() && cur.room.par);
   }
@@ -223,15 +227,16 @@
   function spar(leg, h) {
     if (!leg.beats) return 0;
     var b = leg.beats.filter(function (b) { return anim.t < b.t1; })[0] || leg.beats[leg.beats.length - 1], k = Math.min(1, (anim.t - b.t0) / (b.t1 - b.t0)), d = RU.DIRS[leg.dir], calm = still.matches;
-    if (b.back) { var r = calm ? 0 : Math.sin(k * Math.PI) * 9; view.duel = { i: leg.at, x: -d[0] * r, y: -d[1] * r, hit: true }; h.swing = 0; return k > 0.5 && !calm ? -0.07 : 0; }
+    var bar = leg.fight.foe === 'B' ? 1 - leg.beats.filter(function (q) { return q.done && !q.back; }).length / leg.beats.filter(function (q) { return !q.back; }).length : undefined;
+    if (b.back) { var r = calm ? 0 : Math.sin(k * Math.PI) * 9; view.duel = { i: leg.at, x: -d[0] * r, y: -d[1] * r, hit: true, bar: bar }; h.swing = 0; return k > 0.5 && !calm ? -0.07 : 0; }
     h.swing = k < (b.last ? 0.38 : 0.42) ? 1 : k < 0.74 ? 2 : 3;
-    var struck = k >= (b.last ? 0.42 : 0.5); if (!(b.last && struck)) view.duel = { i: leg.at, x: struck && !calm ? d[0] * 3 : 0, y: struck && !calm ? d[1] * 3 : 0, white: struck && k < 0.8 };
+    var struck = k >= (b.last ? 0.42 : 0.5); if (!(b.last && struck)) view.duel = { i: leg.at, x: struck && !calm ? d[0] * 3 : 0, y: struck && !calm ? d[1] * 3 : 0, white: struck && k < 0.8, bar: bar };
     return calm ? 0 : Math.sin(Math.min(1, k * 1.2) * Math.PI) * (b.last ? 0.34 : 0.24);
   }
   // Where the hero is drawn, and how: { x, y, face, walk, swing, pose, relic, gear }
   function heroAt() {
     view.duel = null;
-    var h = { face: face, gear: cur.ix, cape: book.cloak }, at = vis.at, x = at % P.cols * T, y = Math.floor(at / P.cols) * T;
+    var h = { face: face, gear: Math.min(2, cur.ix + (view.throne >= 0 && RU.has(P, vis.mask, P.bit[view.throne]) ? 1 : 0)), cape: book.cloak }, at = vis.at, x = at % P.cols * T, y = Math.floor(at / P.cols) * T;
     if (anim) {
       var leg = anim.legs[anim.i], k = Math.min(1, anim.t / leg.ms), a = leg.from, b = leg.to;
       if (leg.fight) { k = spar(leg, h); b = leg.at; }
@@ -369,9 +374,9 @@
     var id = cur.id, had = ROOMS.filter(open), cloaks = CLOAKS.filter(function (c) { return earned(c[0]); }), gem = P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), par = s.steps <= cur.room.par, was = book.rooms[id], now = [true, par && !hinted, gem], boss = cur.world.rooms[5] === cur.room;
     book.rooms[id] = { best: was && was.best ? Math.min(was.best, s.steps) : s.steps, stars: now.map(function (b, i) { return b || !!(was && was.stars[i]); }), hinted: hinted && (!was || was.hinted) };
     keep(); A.store.set('best', count(0)); A.store.bumpPlays();
-    var fresh = ROOMS.filter(function (e) { return open(e) && had.indexOf(e) < 0; }), wear = CLOAKS.filter(function (c) { return earned(c[0]) && cloaks.indexOf(c) < 0; }), to = onward(cur), news = [], here = cur, steps = s.steps, kept = book.rooms[id].stars;
+    var fresh = ROOMS.filter(function (e) { return e !== cur && open(e) && had.indexOf(e) < 0; }), wear = CLOAKS.filter(function (c) { return earned(c[0]) && cloaks.indexOf(c) < 0; }), to = onward(cur), news = [], here = cur, steps = s.steps, kept = book.rooms[id].stars;
     A.store.set('run', { room: (to || cur).id, dirs: '', easy: book.settings.easy, hinted: false });
-    if (boss && !was) news.push(['You take the King\u2019s gilding: +4 health, +1 attack, +1 defence from here on.', 'You take the Warden\u2019s spark for your blade: +4 health, +1 attack, +1 defence from here on.', 'The last ember is yours to keep.'][cur.ix]);
+    if (boss && !was) news.push(['The King\u2019s gilding is yours: +4 health, +1 attack, +1 defence.', 'The Warden\u2019s spark is in your blade: +4 health, +1 attack, +1 defence.', 'The last ember is yours to keep.'][cur.ix]);
     if (fresh.length) news.push('Now open: ' + fresh.map(function (e) { return e.label; }).join(' and ') + '.'); wear.forEach(function (c) { news.push('New cloak in the journal: ' + c[1] + '.'); });
     if (count(0) === 18 && !was) news.push('Every room is cleared. ' + allStars() + ' of 54 stars.');
     var share = '\u2694\uFE0F Warrior Legends \u00B7 ' + cur.label + ' \u00B7 ' + now.map(function (b) { return b ? '\u2605' : '\u2606'; }).join('') + ' \u00B7 ' + steps + ' steps (par ' + cur.room.par + ')', worlds = WORLDS.filter(function (w) { return cleared(w.rooms[5].id); }).length;
@@ -379,7 +384,7 @@
     var buttons = [['Again', function () { play(here); }], ['Copy', function () { A.share.copy(share, 'Copied'); }], ['Map', function () { showMap(to || here); }]]; if (to) buttons.unshift(['Next: ' + to.label.slice(0, 3), function () { play(to); }]);
     mode = 'result'; kept.forEach(function (b, i) { if (b && knowsPar()) setTimeout(function () { if (mode === 'result') SOUND.play('star', i); }, 250 + i * 220); }); totals(); UI.result({ label: cur.label, buttons: buttons, onBack: function () { showMap(to || here); }, lines: news,
       stars: knowsPar() ? [{ on: kept[0], text: 'Cleared' }, { on: kept[1], text: par && hinted && !kept[1] ? 'Par, but with a hint' : 'Par ' + cur.room.par + ', no hint' }, { on: kept[2], text: 'With the relic' }] : null,
-      steps: steps + ' steps' + (was && was.best ? steps < was.best ? '. Your best was ' + was.best : '. Your best is ' + book.rooms[id].best : ''), relic: gem ? { pic: ART.relic(id), name: RELICS[id][0], line: RELICS[id][1] } : null }); UI.announce('Room cleared in ' + steps + ' steps');
+      steps: steps + ' steps' + (was && was.best ? steps < was.best ? '. Your best was ' + was.best : '. Your best is ' + book.rooms[id].best : ''), gear: boss && !was && cur.ix < 2 ? ART.hero({ face: 'side', cape: ART.CAPES[book.cloak], gear: cur.ix + 1 }) : null, relic: gem ? { pic: ART.relic(id), name: RELICS[id][0], line: RELICS[id][1] } : null }); UI.announce('Room cleared in ' + steps + ' steps');
   }
   function totals() { UI.tally(knowsPar() ? allStars() : '-', count(2), count(0)); }
 
@@ -506,7 +511,7 @@
   // For testing from the console: WarriorLegends.goto('2.4'), .play('RRUL'), .debug()
   function debug() {
     return { mode: mode, book: book, room: cur.id, c: s.at % P.cols, r: Math.floor(s.at / P.cols), hp: s.hp, atk: s.atk, def: s.def, k: s.k, m: s.m, steps: s.steps, wards: s.wards, flip: s.flip, mask: s.mask, done: s.done,
-      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam, frameMs: slow.last, low: slow.low, prices: view.tags, lost: isLost(), hint: hint, hinted: hinted, easy: runEasy, thinking: !verdict, worker: !!worker };
+      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam, frameMs: slow.last, low: slow.low, prices: view.tags, shownWards: vis.wards, lost: isLost(), hint: hint, hinted: hinted, easy: runEasy, thinking: !verdict, worker: !!worker };
   }
   window.WarriorLegends = {
     debug: debug,

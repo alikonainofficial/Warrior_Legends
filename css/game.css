@@ -61,6 +61,11 @@
 }
 .wl-lost.wl-on { visibility: visible; opacity: 1; }
 .wl-lost .wl-btn { min-height: 36px; padding: 0 12px; font-size: 15px; }
+/* what a boss says */
+.wl-speak { position: absolute; z-index: 2; left: 50%; bottom: 3px; transform: translateX(-50%); width: max-content; max-width: 98%; box-sizing: border-box; pointer-events: none; text-align: center; padding: 5px 14px; font-size: 16px; line-height: 1.3; background: rgba(11, 10, 20, 0.88); color: #f4e8d0; opacity: 0; transition: opacity 0.35s; }
+.wl-speak.wl-on { opacity: 1; }
+.wl-speak b { color: var(--wl-gold); margin-right: 8px; }
+.wl-gear { height: 100px; margin-top: 8px; overflow: hidden; } .wl-gear canvas { margin-top: -26px; }
 /* what a foe is, and what it costs */
 .wl-card {
   position: absolute; z-index: 3; transform: translateX(-50%); pointer-events: none; width: max-content; max-width: min(300px, 92%); box-sizing: border-box; padding: 9px 13px 10px; font-size: 15px; line-height: 1.35;
@@ -170,6 +175,8 @@
   .wl-bar { gap: 5px; padding: 6px 2px; } .wl-btn { padding: 0 7px; font-size: 13px; }
   .wl-lost { font-size: 14px; gap: 6px; padding-left: 9px; bottom: 0; } .wl-lost .wl-btn { font-size: 14px; }
   .wl-hud.wl-tally { font-size: 15px; }
+  .wl-gear { height: 62px; margin-top: 2px; } .wl-gear canvas { width: 92px !important; height: 84px !important; margin-top: -19px; } .wl-news { font-size: 14px; line-height: 1.25; }
+  .wl-speak { font-size: 13px; padding: 3px 6px; bottom: 0; line-height: 1.2; } .wl-speak b { display: block; margin: 0; }
   .wl-title { bottom: 2%; padding: 0 4px; } .wl-title .wl-btn { font-size: 16px; padding: 0 12px; } .wl-premise { font-size: 13px; line-height: 1.4; margin-bottom: 10px; } .wl-foot { margin-top: 6px; }
   .wl-map-note { font-size: 13px; line-height: 1.25; bottom: 5%; } .wl-map-note strong { font-size: 15px; } .wl-node { font-size: 13px; }
   .wl-card-result, .wl-set { padding: 12px; } .wl-card-result h2 { font-size: 21px; margin-bottom: 9px; } .wl-steps, .wl-news, .wl-relic { margin-top: 9px; } .wl-star { font-size: 13px; }

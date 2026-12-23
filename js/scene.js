@@ -233,7 +233,7 @@ var TINT = { k: ['#fff0b0', '#f0c25e', '#c98a35'], m: ['#f0fdff', '#a5daf2', '#5
 var GLOW = { k: [255, 220, 140], m: [140, 210, 255], h: [255, 110, 110], a: [255, 220, 140], d: [255, 220, 140], R: [210, 130, 255] };
 function View(worldIx, room, world) {
   var P = this.P = RU.parse(room, world), kind = this.kind = world.id, look = this.look = LOOK[kind], seed = this.seed = room.id.charCodeAt(1) * 31 + room.id.charCodeAt(3), W = P.cols * T, H = P.rows * T;
-  this.s = RU.initial(P); this.hero = null; this.low = false; this.calm = false; this.cache = {}; this.parts = []; this.acts = {}; this.floats = []; this.beams = []; this.duel = null; this.shook = null; this.mark = -1; this.route = null; this.lost = false; this.dim = 0; this.now = 0;
+  this.s = RU.initial(P); this.hero = null; this.low = false; this.calm = false; this.cache = {}; this.parts = []; this.acts = {}; this.floats = []; this.beams = []; this.duel = null; this.shook = null; this.mark = -1; this.route = null; this.lost = false; this.dim = 0; this.snaps = []; this.reel = -1e9; this.fall = null; this.flashed = -1e9; this.throne = P.cells.indexOf('B'); this.now = 0;
   var lamps = this.lamps = []; for (var r = 0; r < P.rows - 1; r++) for (var c = 1; c < P.cols - 1; c++) if (P.cells[r * P.cols + c] === '#' && !solid(P.cells[(r + 1) * P.cols + c]) && !/[DMB123]/.test(P.cells[(r + 1) * P.cols + c]) && (c * 3 + r * 5 + seed) % 7 === 0) lamps.push([c * T + 16, r * T + 19]);
   this.baked = bake(P, look, seed, kind, lamps); this.base = this.baked.base;
   this.liquid = cv(W, H); this.still = cv(W, H); this.bloom = cv(W, H); this.light = cv(W, H); this.tint = cv(W, H); this.key = null; this.beat = -1;
@@ -280,12 +280,13 @@ View.prototype.happen = function (e) {
   if (e.t === 'step') { var wet = kind === 'deep'; if (!this.calm) this.spark(2, e.x + 16, e.y + 27, { c: wet ? ['rgba(150,220,225,.55)'] : kind === 'forge' ? ['rgba(120,96,96,.6)'] : ['rgba(130,122,160,.55)'], sp: 14, up: 7, g: 30, life: .3, spread: 9 }); }
   if (e.t === 'sweep') this.spark(3, e.x + 16, e.y + 24, { c: ['#a5daf2', '#5cc8d2', '#f0fdff'], sp: 34, up: 24, g: 130, life: .35, spread: 14 });
   if (e.t === 'crumble') { this.spark(9, X, Y, { c: ['#3a2a30', '#5c454a', '#30222a'], sp: 34, up: 30, g: 190, life: .45, size: 3, spread: 22 }); this.spark(8, X, Y, { c: ['#ffe27a', '#ff8a1e', '#ff5a1a'], sp: 30, up: 34, g: 60, life: .6, spread: 20 }); }
-  if (e.t === 'fight') { this.spark(14, X, Y - 2, { c: ['#ffffff', '#ffe27a', '#ff8a1e'], sp: 120, g: 60, life: .35 }); this.shatter(e.foe, X, Y, e.dir); }
+  if (e.t === 'fight') { this.spark(14, X, Y - 2, { c: ['#ffffff', '#ffe27a', '#ff8a1e'], sp: 120, g: 60, life: .35 }); if (e.foe === 'B') { this.fall = { i: i, t: this.now, left: null }; this.spark(26, X, Y - 20, { c: LINK[kind].concat('#ffffff'), sp: 150, g: 90, life: .7, size: 2 }); } else this.shatter(e.foe, X, Y, e.dir); }
   if (e.t === 'strike') this.spark(e.back ? 4 : 7, X + (e.dx || 0), Y - 4 + (e.dy || 0), { c: e.back ? ['#ffb0a8', '#f2545b'] : ['#ffffff', '#ffe27a', '#ff8a1e'], sp: 90, g: 80, life: .28 });
   if (e.t === 'gaze') { this.watchers(i).forEach(function (j) { me.beams.push({ a: j, b: i, t: me.now }); }); this.float('-' + e.cost, X, Y - 34); }
   if (e.t === 'exit') this.spark(26, X, Y - 6, { c: ['#fff6c4', '#ffd86e', '#ffffff'], sp: 60, up: 20, life: .8 });
   if (e.t === 'take' && TINT[e.ch]) this.spark(e.ch === 'R' ? 26 : 10, X, Y - 4, { c: TINT[e.ch], sp: e.ch === 'R' ? 80 : 50, life: e.ch === 'R' ? .8 : .4 });
   if (e.t === 'take' && (e.ch === 'D' || e.ch === 'M')) this.spark(10, X, Y + 6, { c: [e.ch === 'M' ? '#a5daf2' : '#f0c25e', '#9a6a42', '#8a86a0'], sp: 40, up: 10, g: 120, life: .4, spread: 16 });
+  if (e.t === 'take' && e.ch === 'w' && this.throne >= 0 && !this.has(this.throne)) { this.snaps.push({ i: i, t: this.now }); this.reel = this.now; }
   if (e.t === 'take' && e.ch === 'w') this.spark(30, X, Y - 14, { c: kind === 'deep' ? ['#f0fdff', '#5f9ed6', '#a5daf2'] : kind === 'forge' ? ['#fff0a0', '#ffa632', '#e85c20'] : ['#ffffff', '#e6c2ff', '#7442a3'], sp: 95, g: 130, life: .7, size: 2 });
   if (e.t === 'take' && e.ch === 'b') P.objs.forEach(function (o) { if (o.ch === 'c' && RU.has(P, me.s.mask, o.bit)) me.spark(5, o.i % P.cols * T + 16, Math.floor(o.i / P.cols) * T + 16, { c: ['#5c454a', '#ffc24a', '#fff0b0'], sp: 30, up: 14, life: .5, spread: 24 }); });
   if (e.t === 'lever') this.flows.forEach(function (f) { me.spark(1, f[0] + 16, f[1] + 16, { c: ['#f0fdff', '#5cc8d2'], sp: 40, up: 14, g: 110, life: .4, spread: 22 }); });
@@ -294,9 +295,29 @@ View.prototype.float = function (str, x, y, col) { this.floats.push({ s: str, x:
 View.prototype.pulse = function (i) { this.shook = { i: i, t: this.now }; };
 // Which living watchers see tile i? Ask the rules: take one away and see whether the harm drops.
 View.prototype.watchers = function (i) { var P = this.P, s = this.s, all = RU.gaze(P, s, i); return !all ? [] : P.objs.filter(function (o) { return o.ch >= '1' && o.ch <= '3' && !RU.has(P, s.mask, o.bit) && RU.gaze(P, { mask: s.mask + P.pow[o.bit] }, i) < all; }).map(function (o) { return o.i; }); };
+// A boss goes down slowly: he shakes, and crumbles from the crown to the ground. His pieces join the others on the floor.
+var LINK = { crypt: ['#e6c2ff', '#ab74d6', '#7442a3'], deep: ['#f0fdff', '#a5daf2', '#5f9ed6'], forge: ['#fff0a0', '#ffa632', '#e85c20'] };
+View.prototype.crumble = function (things) {
+  var f = this.fall, X = f.i % this.P.cols * T, Y = Math.floor(f.i / this.P.cols) * T, k = (this.now - f.t) / (this.calm ? 500 : 1300), im = this.spr('Bu', this.boss.bind(this, { hurt: true })), z = 8, me = this; if (k >= 1 || k < 0) { this.fall = null; return; }
+  if (this.calm) { things.push([Y + 2, im, X - 32, Y - 62, 0, 96, 96, 1 - k]); return; }
+  if (!f.left) { f.left = []; var px = im.getContext('2d').getImageData(0, 0, 96, 96).data; for (var b = 0; b < 96; b += z) for (var a = 0; a < 96; a += z) { var n = 0; for (var q = 0; q < z; q += 2) for (var p = 0; p < z; p += 2) if (px[((b + q) * 96 + a + p) * 4 + 3]) n++; if (n > 1) f.left.push([a, b, .12 + b / 96 * .5 + hash(a, b, 5) * .3]); } f.pic = cv(96, 96); }
+  var g = f.pic.getContext('2d'), sh = k < .9 ? Math.round(Math.sin(this.now / 23) * 2) : 0; g.clearRect(0, 0, 96, 96);
+  f.left = f.left.filter(function (c) { if (k < c[2]) { g.drawImage(im, c[0], c[1], z, z, c[0], c[1], z, z); return true; } if (me.parts.length < (me.low ? 60 : 130)) me.parts.push({ img: im, sx: c[0], sy: c[1], size: z, x: X - 32 + c[0], y: Y - 62 + c[1], vx: (c[0] - 44) * .9 + (Math.random() - .5) * 40, vy: -30 - Math.random() * 50, g: 420, age: 0, life: .5 + Math.random() * .3, floor: Y + 26 }); return false; });
+  things.push([Y + 2, f.pic, X - 32 + sh, Y - 62]);
+};
+View.prototype.boss = function (a) { return A.bosses[this.kind](a); };
+// The bond between a ward and its boss: a thread of light, with sparks running along it to him. Broken, it snaps back to both ends.
+View.prototype.threads = function (g, ms) {
+  if (this.throne < 0) return; var P = this.P, me = this, bx = this.throne % P.cols * T + 16, by = Math.floor(this.throne / P.cols) * T - 12, c = LINK[this.kind], dead = this.has(this.throne);
+  function thread(i, from, to, col, a, w) { var x = i % P.cols * T + 16, y = Math.floor(i / P.cols) * T + 4, n = Math.ceil(Math.hypot(bx - x, by - y) / 3); g.fillStyle = col; g.globalAlpha = a; for (var s = Math.ceil(n * from); s < n * to; s++) { var u = s / n; g.fillRect(Math.round(x + (bx - x) * u), Math.round(y + (by - y) * u + Math.sin(u * Math.PI) * 5), w, w); } }
+  g.globalCompositeOperation = 'lighter';
+  if (!dead) this.stand.forEach(function (o) { if (o.ch !== 'w' || o.gone) return; thread(o.i, .03, .94, c[1], .5, 1); if (!me.calm) { var u = (ms / 1700 + o.i * .37) % 1; thread(o.i, Math.max(.03, u - .05), Math.min(.94, u + .02), c[0], .8, 2); } });
+  this.snaps = this.snaps.filter(function (s) { var k = (ms - s.t) / 480; if (k >= 1 || k < 0) return false; if (me.calm) thread(s.i, .03, .94, c[1], .4 * (1 - k), 1); else { thread(s.i, .5 + k * .46, .96, c[0], 1 - k, 2); thread(s.i, .02, .5 - k * .48, c[0], 1 - k, 2); } return true; });
+  g.globalAlpha = 1;
+};
 // A foe comes apart in pieces of its own picture.
 View.prototype.shatter = function (ch, x, y, dir) {
-  var im = ch === 'B' ? A.bosses[this.kind]({ t: 0 }) : A.foes[this.kind][+ch - 1]({ t: 0 }), z = ch === 'B' ? 12 : 8, d = dir ? RU.DIRS[dir] : [0, 0], ox = x - im.width / 2, oy = ch === 'B' ? y - 78 : y - 29, px = im.getContext('2d').getImageData(0, 0, im.width, im.height).data;
+  var im = A.foes[this.kind][+ch - 1]({ t: 0 }), z = 8, d = dir ? RU.DIRS[dir] : [0, 0], ox = x - im.width / 2, oy = y - 29, px = im.getContext('2d').getImageData(0, 0, im.width, im.height).data;
   for (var b = 0; b < im.height; b += z) for (var a = 0; a < im.width; a += z) { var n = 0; for (var q = 0; q < z; q += 2) for (var p = 0; p < z; p += 2) if (px[((b + q) * im.width + a + p) * 4 + 3]) n++; if (n < 5 || (this.low && (a + b) / z % 2)) continue;
     var ux = (a + z / 2 - im.width / 2) / im.width, uy = (b + z / 2) / im.height; this.parts.push({ img: im, sx: a, sy: b, size: z, x: ox + a, y: oy + b, vx: ux * 210 + d[0] * 70 + (Math.random() - .5) * 60, vy: -70 - (1 - uy) * 110 + d[1] * 50 + (Math.random() - .5) * 50, g: 520, age: 0, life: .45 + Math.random() * .25, floor: oy + im.height - z * .6 }); }
 };
@@ -330,21 +351,26 @@ View.prototype.draw = function (g, ms) {
     else if (ch === 'L') { var to = s.flip, p = still || k >= 1 ? to : to ? k : 1 - k; p = Math.round(p * 4); things.push([o.i === over ? Y + 31 : Y + 20, me.spr('L' + p, function () { return lever(p / 4); }), X, o.i === over ? Y + 5 : Y - 2, 4]); }
     else if (ch === 'b') { var sw = o.gone && k < 1 && !still ? Math.round(Math.sin(k * 22) * (1 - k) * 3) : 0, used = o.gone && k >= 1; things.push([Y + 26, me.spr('b' + sw + used, function () { return bell(sw / 3, used); }), X - 2, Y - 9 - (o.i === over ? 27 : 0)]); }
     else if (ch === 'w') things.push([Y + 24, me.spr('w' + o.gone + (o.gone ? 0 : idle), function () { return ward(kind, o.gone, idle / 4); }), X, Y - 9]);
-    else if (ch === 'B') { if (!o.gone) things.push([Y + 40, me.spr('B' + idle, function () { return A.bosses[kind]({ t: idle / 4 }); }), X - 32, Y - 62, 2]); }
+    else if (ch === 'B') {
+      if (o.gone) return; var db = me.duel && me.duel.i === o.i ? me.duel : null, rk = (ms - me.reel) / 560, reel = rk >= 0 && rk < 1, pose = db && db.hit ? 'h' : (db && db.x + db.y !== 0) || reel ? 'u' : String(idle);      // a broken ward staggers him
+      var bi = me.spr('B' + pose, function () { return me.boss(pose === 'h' ? { hit: true } : pose === 'u' ? { hurt: true } : { t: idle / 4 }); }), jig = reel && !still ? Math.round(Math.sin(rk * 34) * 3 * (1 - rk)) : 0, bxx = X + 16 - bi.width / 2 + jig + (db ? db.x * .5 : 0), byy = Y - 62 + (db ? db.y * .5 : 0);
+      if (bi.glow) glows.push([bi.glow, bxx, byy]); things.push([Y + 28, db && db.white && me.blink(ms) ? me.spr('B' + pose + 'w', function () { return whiten(bi, .6); }) : bi, bxx, byy, bi.width > 96 ? 6 : 2]);
+    }
     else if (!o.gone) {
       var du = me.duel && me.duel.i === o.i ? me.duel : null, ex = hx - X, ey = hy - Y, turn = Math.abs(ex) > 8 && Math.abs(ex) + Math.abs(ey) <= 3 * T, left = ex < 0, hit = !!(du && du.hit), fk = ch + (hit ? 'h' : idle) + (turn || hit ? (left ? 'l' : 'r') : '');      // it turns to face him when he is near
       var fim = me.spr(fk, function () { var c = A.foes[kind][+ch - 1]({ t: hit ? 0 : idle / 4, turn: turn || hit, hit: hit }); return left && (turn || hit) ? flip(c) : c; }), fxx = X + 16 - fim.width / 2 + (du ? du.x : 0), fy2 = Y - 13 + (du ? du.y : 0);
       if (fim.glow) glows.push([fim.glow, fxx, fy2]);
-      things.push([Y + 28, du && du.white ? me.spr(fk + 'w', function () { return whiten(fim); }) : fim, fxx, fy2, fim.width > 40 ? 5 : 1]);
+      things.push([Y + 28, du && du.white && me.blink(ms) ? me.spr(fk + 'w', function () { return whiten(fim); }) : fim, fxx, fy2, fim.width > 40 ? 5 : 1]);
     }
   });
   this.baked.flames.forEach(function (f) { var u = still ? 0 : Math.sin(ms / 100 + f[2] * 2) > 0 ? 1 : 0; var x = Math.round(f[0]); g.fillStyle = '#ff8a2c'; g.fillRect(x - 1, f[1] - 2, 3, 3); g.fillRect(x, f[1] - 4 - u, 1, 3); g.fillStyle = '#ffe9a0'; g.fillRect(x, f[1] - 2, 1, 2); });
   this.lamps.forEach(function (l, i) { torch(g, l[0], l[1], still ? 0 : Math.sin(ms / 90 + i) + Math.sin(ms / 57 + i * 3), look, kind); });
   var fr = heroFrame({ face: h.face || 'down', walk: h.walk, idle: still ? 0 : Math.floor(ms / 360) % 4, swing: h.swing, pose: h.pose, relic: h.relic, cape: h.cape, gear: h.gear }), fx = hx + 16 - (fr.flipped ? fr.width - A.HERO.x : A.HERO.x), fyy = hy + 28 - A.HERO.y;
-  things.push([hy + 29, fr, fx, fyy, 3]);
+  var bq = this.throne >= 0 && !this.has(this.throne) ? Math.floor(this.throne / P.cols) * T : -999; things.push([Math.abs(bq - hy) <= 2 * T && Math.abs(this.throne % P.cols * T - hx) <= 2 * T ? Math.max(hy, bq) + 29 : hy + 29, fr, fx, fyy, 3]);      // never behind a boss
+  if (this.fall) this.crumble(things);
   this.parts.forEach(function (p) { if (!p.img) return; g.globalAlpha = Math.min(1, (1 - p.age / p.life) * 2.2); g.drawImage(p.img, p.sx, p.sy, p.size, p.size, Math.round(p.x), Math.round(p.y), p.size, p.size); }); g.globalAlpha = 1;     // the fallen lie behind the living
   things.sort(function (a, b) { return a[0] - b[0]; }).forEach(function (t) {
-    if (t[4]) { g.fillStyle = 'rgba(5,4,12,.42)'; g.beginPath(); if (t[4] === 3) g.ellipse(hx + 16, hy + 28, 13, 4, 0, 0, 7); else if (t[4] === 5) g.ellipse(t[2] + t[1].width / 2, t[3] + 41, 13, 3.6, 0, 0, 7); else if (t[4] === 4) g.ellipse(t[2] + 16, t[3] + 27, 11, 4, 0, 0, 7); else g.ellipse(t[2] + t[1].width / 2, t[3] + t[1].height - (t[1].width === 24 ? -2 : 3), t[1].width * .3, 3.6, 0, 0, 7); g.fill(); }
+    if (t[4]) { g.fillStyle = 'rgba(5,4,12,.42)'; g.beginPath(); if (t[4] === 3) g.ellipse(hx + 16, hy + 28, 13, 4, 0, 0, 7); else if (t[4] === 6) g.ellipse(t[2] + t[1].width / 2, t[3] + 92, 34, 6, 0, 0, 7); else if (t[4] === 5) g.ellipse(t[2] + t[1].width / 2, t[3] + 41, 13, 3.6, 0, 0, 7); else if (t[4] === 4) g.ellipse(t[2] + 16, t[3] + 27, 11, 4, 0, 0, 7); else g.ellipse(t[2] + t[1].width / 2, t[3] + t[1].height - (t[1].width === 24 ? -2 : 3), t[1].width * .3, 3.6, 0, 0, 7); g.fill(); }
     if (t[7] !== undefined) g.globalAlpha = t[7]; if (t[5]) g.drawImage(t[1], t[2], t[3], t[5], t[6]); else g.drawImage(t[1], t[2], t[3]); g.globalAlpha = 1;
   });
 
@@ -357,7 +383,8 @@ View.prototype.draw = function (g, ms) {
   if (!this.low) { g.drawImage(this.bloom, 0, 0); pool(g, hx + 16, hy + 8, 82, look.hero, .16); }
   g.globalAlpha = .45; glows.forEach(function (q) { g.drawImage(q[0], q[1], q[2]); });
   if (fr.glow) { g.globalAlpha = .75; g.drawImage(fr.glow, fx, fyy); }        // his eyes and the core of his sword burn through the dark
-  g.globalAlpha = 1; this.motes(g, ms, dt, W, H); g.restore();
+  g.globalAlpha = 1; this.threads(g, ms); if (this.fall) { var fk = 1 - (ms - this.fall.t) / 1300; if (fk > 0) pool(g, this.fall.i % P.cols * T + 16, Math.floor(this.fall.i / P.cols) * T - 14, 110, kind === 'deep' ? [130, 220, 235] : kind === 'forge' ? [255, 150, 70] : [190, 130, 255], .26 * fk * fk); }
+  this.motes(g, ms, dt, W, H); g.restore();
 
   // the way he would walk, and what a hint points at
   dots.forEach(function (d) { g.fillStyle = '#0b0a14'; g.fillRect(d[0] - d[2] - 1, d[1] - d[2] - 1, d[2] * 2 + 3, d[2] * 2 + 3); g.fillStyle = me.route.warm ? '#ffb347' : '#fff0b0'; g.fillRect(d[0] - d[2], d[1] - d[2], d[2] * 2 + 1, d[2] * 2 + 1); });
@@ -368,14 +395,17 @@ View.prototype.draw = function (g, ms) {
     if (o.gone || !(o.ch === 'B' || (o.ch >= '1' && o.ch <= '3')) || (me.duel && me.duel.i === o.i)) return;
     var k = RU.cost(P, s, o.ch), no = k === Infinity, dead = !no && k >= s.hp, str = no ? '' : String(k), im = me.spr('tag' + str + no + dead + (k > s.hp / 2), function () { return tag(str, no ? 'shield' : dead ? 'skull' : 'heart', dead ? '#ff8a80' : k > s.hp / 2 ? '#ffd166' : '#9df0b0', no || dead ? '#3a0c16' : 0); }), sh = 0;
     if (me.shook && me.shook.i === o.i) { var u = (ms - me.shook.t) / 320; if (u < 1) sh = still ? 0 : Math.round(Math.sin(u * 20) * 3 * (1 - u)); else me.shook = null; }
-    me.tags[o.i] = no ? '!' : str; g.drawImage(im, Math.round(o.X + 16 - im.width / 2) + sh, o.ch === 'B' ? o.Y + 25 : o.Y - 24);
+    me.tags[o.i] = no ? '!' : str; g.drawImage(im, Math.round(o.X + 16 - im.width / 2) + sh, o.ch === 'B' ? o.Y - 3 : o.Y - 24);
   });
+  if (this.duel && this.duel.bar !== undefined) { var qx = this.duel.i % P.cols * T + 16 - 34, qy = Math.floor(this.duel.i / P.cols) * T - 4, full = Math.round(64 * this.duel.bar); g.fillStyle = '#0b0a14'; g.fillRect(qx, qy, 68, 9); g.fillStyle = '#4a1420'; g.fillRect(qx + 2, qy + 2, 64, 5); g.fillStyle = '#f2545b'; g.fillRect(qx + 2, qy + 2, full, 5); g.fillStyle = '#ffb0a8'; g.fillRect(qx + 2, qy + 2, full, 1); }
   // a watcher's stare, and numbers flying off
   this.beams = this.beams.filter(function (b) { var k = (ms - b.t) / 260; if (k >= 1) return false; var x0 = b.a % P.cols * T + 16, y0 = Math.floor(b.a / P.cols) * T + 6, x1 = b.b % P.cols * T + 16, y1 = Math.floor(b.b / P.cols) * T + 6, w = Math.max(1, Math.round((1 - k) * 5)); g.save(); g.globalCompositeOperation = 'lighter';
     [[kind === 'forge' ? '#ff7a1e' : '#7cff5a', w + 2, .35], ['#ffffff', Math.max(1, w - 2), .8]].forEach(function (q) { g.fillStyle = q[0]; g.globalAlpha = q[2] * (1 - k); g.fillRect(Math.min(x0, x1) - (x0 === x1 ? q[1] / 2 : 0), Math.min(y0, y1) - (y0 === y1 ? q[1] / 2 : 0), x0 === x1 ? q[1] : Math.abs(x1 - x0), y0 === y1 ? q[1] : Math.abs(y1 - y0)); }); g.restore(); return true; });
   this.floats = this.floats.filter(function (f) { var k = (ms - f.t) / 800; if (k >= 1) return false; var x = Math.round(f.x - f.s.length * 3), y = Math.max(2, Math.round(f.y - (1 - (1 - k) * (1 - k)) * 18)); g.globalAlpha = Math.min(1, (1 - k) * 2.5); [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (o) { figures(g, f.s, x + o[0], y + o[1], '#1a0710'); }); figures(g, f.s, x, y, f.c); g.globalAlpha = 1; return true; });
 };
-function whiten(c) { var o = cv(c.width, c.height), g = o.getContext('2d'); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); return o; }
+// White flashes come at most three times a second, for everyone. A flash that began goes on; a new one waits its turn.
+View.prototype.blink = function (ms) { if (ms - this.flashed < 90 && ms >= this.flashed) return true; if (ms - this.flashed < 340 && ms >= this.flashed) return false; this.flashed = ms; return true; };
+function whiten(c, part) { var o = cv(c.width, c.height), g = o.getContext('2d'); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = part || 1; g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); return o; }
 function glint(k) { var c = cv(9, 9), g = c.getContext('2d'), r = [1, 3, 4, 2][k] || 1; g.fillStyle = '#ffffff'; g.fillRect(4 - r, 4, r * 2 + 1, 1); g.fillRect(4, 4 - r, 1, r * 2 + 1); return c; }
 View.prototype.motes = function (g, ms, dt, W, H) {
   var kind = this.kind, me = this, P = this.P; if (!this.calm) for (var i = 0; i < (this.low ? 22 : 46); i++) { var t = ms / 1000 * (.3 + hash(i, 1, 9) * .5), x = (hash(i, 2, 9) * W + Math.sin(t + i) * 9 + W) % W, y = kind === 'crypt' ? (hash(i, 3, 9) * H + t * 5) % H : H - (hash(i, 3, 9) * H + t * (kind === 'forge' ? 26 : 9)) % H; g.fillStyle = kind === 'forge' ? 'rgba(255,150,60,.75)' : kind === 'deep' ? 'rgba(120,255,225,.4)' : 'rgba(200,190,255,.28)'; g.fillRect(x | 0, y | 0, 1 + (i % 9 === 0), 1 + (i % 9 === 0)); }
