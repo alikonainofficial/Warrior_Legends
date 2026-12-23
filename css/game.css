@@ -78,7 +78,7 @@
 [data-wl]:not([data-wl="room"]) .wl-hud:not(.wl-tally), [data-wl="room"] .wl-tally, [data-wl="title"] .wl-hud, [data-wl]:not([data-wl="room"]) .wl-pause { display: none; }
 [data-wl="title"] .wl-bar, [data-wl="result"] .wl-bar, [data-wl="journal"] .wl-bar, [data-wl="settings"] .wl-bar { visibility: hidden; }
 [data-wl="title"] .arcade-title { visibility: hidden; }
-[data-wl="room"] .wl-on-map, [data-wl="map"] .wl-on-room { display: none; }
+[data-wl="room"] .wl-on-map, [data-wl]:not([data-wl="room"]) .wl-on-room { display: none; }
 .wl-screen { position: absolute; inset: 0; z-index: 4; color: var(--wl-text); }
 .wl-screen.wl-room, .wl-screen:empty { display: none; }
 .wl-screen h2 { font: inherit; margin: 0; }
@@ -178,6 +178,7 @@
   .wl-grid { gap: 4px; padding: 0; } .wl-grid-foes { grid-template-columns: repeat(4, 1fr); } .wl-slot { padding: 3px 0; min-height: 56px; }
   .wl-set h2 { font-size: 20px; margin-bottom: 4px; } .wl-row { min-height: 44px; font-size: 15px; padding: 2px 0; } .wl-row small { font-size: 12px; line-height: 1.2; } .wl-range { width: 40%; } .wl-set .wl-menu { margin-top: 8px; }
 }
+@media (max-width: 350px) { .wl-lost { font-size: 12px; gap: 4px; padding-left: 6px; } .wl-lost .wl-btn { font-size: 13px; padding: 0 7px; } .wl-hud { gap: 0 7px; font-size: 14px; } }
 @media (pointer: coarse) { .wl-btn, .wl-lost .wl-btn, .wl-map-head .wl-btn { min-height: 44px; } .wl-btn kbd { display: none; } }
 @media (max-height: 520px) {     /* a phone on its side: every line counts */
   .arcade-body .arcade-stage { padding-top: 0; }

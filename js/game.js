@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  var A = window.Arcade, RU = window.RULES, ART = window.ART, UI = window.UI, SCENE = window.SCENE, ASK = window.ASK, T = 32;
+  var A = window.Arcade, RU = window.RULES, ART = window.ART, UI = window.UI, SOUND = window.SOUND, MUSIC = window.MUSIC, SCENE = window.SCENE, ASK = window.ASK, T = 32;
   var STEP_MS = 130, SWEEP_MS = 62;    // one tile on foot; one tile carried by a current
   var PUSH_MS = 110;                   // a door starts to swing before he steps through
   var HOLD_MS = 180, SWIPE_MS = 320;   // a press, or a swipe, shorter than this is always exactly one step
@@ -74,8 +74,8 @@
     });
     UI.name(cur.label); UI.theme(SCENE.LOOK[cur.world.id].page); UI.announce(cur.label); forget(); settle(); cam = camGoal(); if (was !== 'stage') { save(); think(); }
   }
-  function restart() { if (mode === 'room') load(cur); }
-  function play(entry, path, was) { mode = 'room'; UI.mode('room'); load(entry, path, was); document.getElementById('gameCanvas').focus({ preventScroll: true }); }
+  function restart() { if (mode === 'room') { load(cur); score(); SOUND.play('undo'); } }
+  function play(entry, path, was) { mode = 'room'; UI.mode('room'); load(entry, path, was); score(); document.getElementById('gameCanvas').focus({ preventScroll: true }); }
   function save() { A.store.set('run', { room: cur.id, dirs: s.done ? '' : dirs, easy: runEasy, hinted: hinted && !s.done }); }
 
   // ------------------------------------------------------------ play
@@ -89,14 +89,14 @@
     if (instant) settle(); else { anim = script(o.events); vis = copy(from); UI.enable('undo', true); }
     return true;
   }
-  function undo() { calm(); if (!hist.length) return; s = hist.pop(); dirs = dirs.slice(0, -1); leaving = 0; UI.hush(); clearHint(); save(); settle(); think(); }
+  function undo() { calm(); if (!hist.length) return; SOUND.play('undo'); s = hist.pop(); dirs = dirs.slice(0, -1); leaving = 0; UI.hush(); clearHint(); save(); settle(); think(); }
   function calm() { if (view) view.acts = {}; hurt = 0; anim = null; buffer = null; travel = []; nudge = null; stuck = null; }
 
   function refuse(o, dir) {
     var ch = P.cells[o.at], why = { locked: ch === 'M' ? 'Needs a moon key' : 'Needs a brass key', armoured: 'Your blade can\u2019t hurt it yet', gaze: 'That step would kill you',
       current: 'The current is too strong', lava: 'That is lava now' }[o.refused];
     if (o.refused === 'tooStrong') why = 'It would kill you: costs ' + RU.cost(P, s, ch) + ', you have ' + s.hp;
-    if (/armoured|tooStrong/.test(o.refused)) view.pulse(o.at);
+    SOUND.play('refused'); if (/armoured|tooStrong/.test(o.refused)) view.pulse(o.at);
     nudge = { dir: dir, t: 0 }; travel = []; buffer = null; if (why) sayAtHero(why);
   }
   function sayAtHero(text) {
@@ -176,11 +176,17 @@
   function beat(leg, b, hurry) {
     b.done = true;
     var d = RU.DIRS[leg.dir], x = leg.from % P.cols * T + 16, y = Math.floor(leg.from / P.cols) * T;
+    if (!hurry) SOUND.play(b.back ? 'back' : leg.fight.foe === 'B' && !b.last ? 'bosshurt' : 'hit', leg.beats.indexOf(b) >> 1);
     if (b.back) { vis.hp -= b.lose; hurt = still.matches || hurry ? 0 : 110; if (b.lose && !hurry) view.float('-' + b.lose, x - d[0] * 8, y - 18); view.happen({ t: 'strike', i: leg.from, back: true }); UI.hud(vis, knowsPar() && cur.room.par); return; }
     if (b.last) { vis.hp = leg.hp; happen(leg.fight); if (hurry && leg.fight.cost) view.float('-' + leg.fight.cost, x, y - 18); } else view.happen({ t: 'strike', i: leg.at });
     if (!hurry && !still.matches) { A.fx.hitstop(b.last ? 60 : 42); if (book.settings.shake) A.fx.shake(b.last ? 5 : 2, b.last ? 140 : 80); }
   }
+  var TAKE = { k: 'key', m: 'moonkey', h: 'potion', a: 'whetstone', d: 'shield', R: 'relic', D: 'door', M: 'moondoor', w: 'ward', b: 'bell' };
+  function noise(e) {
+    if (e.t === 'take') SOUND.play(TAKE[e.ch]); else if (e.t === 'fight') SOUND.play(cur.world.id + e.foe); else if (e.t === 'lever') SOUND.play('lever'); else if (e.t === 'crumble') SOUND.play('crack'); else if (e.t === 'gaze') SOUND.play('stare');
+  }
   function happen(e) {
+    noise(e);
     var bit = e.i === undefined ? -1 : P.bit[e.i];
     if (bit >= 0 && (e.t === 'take' || e.t === 'fight' || e.t === 'crumble') && !RU.has(P, vis.mask, bit)) vis.mask += P.pow[bit];
     if (e.t === 'take') {
@@ -198,12 +204,12 @@
   function advance(ms) {
     while (anim) {
       var leg = anim.legs[anim.i];
-      if (!anim.t) { if (leg.fight) duel(leg); face = leg.dir; leg.start.forEach(happen); vis.steps = s.steps; UI.hud(vis, knowsPar() && cur.room.par); }
+      if (!anim.t) { if (leg.swept && !anim.rode) { anim.rode = true; SOUND.play('sweep'); } if (leg.fight) duel(leg); face = leg.dir; leg.start.forEach(happen); vis.steps = s.steps; UI.hud(vis, knowsPar() && cur.room.par); }
       anim.t += ms;
       if (leg.beats) leg.beats.forEach(function (b) { if (!b.done && anim.t >= b.t0 + (b.t1 - b.t0) * (b.last ? 0.42 : 0.5)) beat(leg, b, anim.t >= leg.ms + 50); });
       if (anim.t < leg.ms) return -1;
       ms = anim.t - leg.ms; anim.t = 0; vis.at = leg.to; leg.end.forEach(happen);
-      if (!leg.fight && !leg.still) { stride ^= 1; view.happen({ t: leg.swept ? 'sweep' : 'step', from: leg.to, x: leg.to % P.cols * T, y: Math.floor(leg.to / P.cols) * T }); }
+      if (!leg.fight && !leg.still) { if (!leg.swept) SOUND.play(P.cells[leg.to] === 'c' ? 'crust' : { crypt: 'stone', deep: 'wet', forge: 'iron' }[cur.world.id]); stride ^= 1; view.happen({ t: leg.swept ? 'sweep' : 'step', from: leg.to, x: leg.to % P.cols * T, y: Math.floor(leg.to / P.cols) * T }); }
       if (++anim.i >= anim.legs.length) settle();
     }
     return ms;
@@ -211,7 +217,7 @@
   // The picture catches up with the truth.
   function settle() {
     anim = null; vis = s; view.s = s; UI.hud(s, knowsPar() && cur.room.par); UI.enable('undo', hist.length > 0);
-    if (s.done && !leaving) leaving = 1000;
+    if (s.done && !leaving) { leaving = 1000; MUSIC.resolve(); }
   }
   // Mid-fight: poses him, moves the foe, and returns how far he leans toward it (0..1 of a tile).
   function spar(leg, h) {
@@ -349,6 +355,15 @@
     return null;
   }
 
+  // ------------------------------------------------------------ what the music hears
+  function score() { SOUND.place(cur.world.id); MUSIC.tune(cur.world.id, cur.world.rooms[5] === cur.room); }
+  function feel() {      // a foe near, or one fallen: the pulse. Health at a third: drums. The first key, fight or relic: the melody
+    var x = vis.at % P.cols, y = Math.floor(vis.at / P.cols), near = false, fell = false, got = false, water = 9;
+    P.objs.forEach(function (o) { var foe = o.ch === 'B' || (o.ch >= '1' && o.ch <= '3'), gone = RU.has(P, vis.mask, o.bit); if (foe && gone) fell = got = true; else if (foe && Math.abs(o.i % P.cols - x) + Math.abs(Math.floor(o.i / P.cols) - y) <= 3) near = true; if (gone && (o.ch === 'k' || o.ch === 'm' || o.ch === 'R')) got = true; });
+    if (cur.world.id === 'deep') P.cells.forEach(function (ch, i) { if ('^v<>'.indexOf(ch) >= 0) water = Math.min(water, Math.abs(i % P.cols - x) + Math.abs(Math.floor(i / P.cols) - y)); });
+    SOUND.near = Math.max(0, 1 - water / 6); MUSIC.mood({ pulse: near || fell, drums: vis.hp <= P.hero.hp / 3, lead: got, lost: view.lost });
+  }
+
   // ------------------------------------------------------------ the end of a room
   function finish() {
     var id = cur.id, had = ROOMS.filter(open), cloaks = CLOAKS.filter(function (c) { return earned(c[0]); }), gem = P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), par = s.steps <= cur.room.par, was = book.rooms[id], now = [true, par && !hinted, gem], boss = cur.world.rooms[5] === cur.room;
@@ -362,7 +377,7 @@
     var share = '\u2694\uFE0F Warrior Legends \u00B7 ' + cur.label + ' \u00B7 ' + now.map(function (b) { return b ? '\u2605' : '\u2606'; }).join('') + ' \u00B7 ' + steps + ' steps (par ' + cur.room.par + ')', worlds = WORLDS.filter(function (w) { return cleared(w.rooms[5].id); }).length;
     if (boss) share += '\n\u2694\uFE0F Warrior Legends \u00B7 ' + worlds + (worlds === 1 ? ' world' : ' worlds') + ' cleared \u00B7 ' + allStars() + '/54 \u2605';
     var buttons = [['Again', function () { play(here); }], ['Copy', function () { A.share.copy(share, 'Copied'); }], ['Map', function () { showMap(to || here); }]]; if (to) buttons.unshift(['Next: ' + to.label.slice(0, 3), function () { play(to); }]);
-    mode = 'result'; totals(); UI.result({ label: cur.label, buttons: buttons, onBack: function () { showMap(to || here); }, lines: news,
+    mode = 'result'; kept.forEach(function (b, i) { if (b && knowsPar()) setTimeout(function () { if (mode === 'result') SOUND.play('star', i); }, 250 + i * 220); }); totals(); UI.result({ label: cur.label, buttons: buttons, onBack: function () { showMap(to || here); }, lines: news,
       stars: knowsPar() ? [{ on: kept[0], text: 'Cleared' }, { on: kept[1], text: par && hinted && !kept[1] ? 'Par, but with a hint' : 'Par ' + cur.room.par + ', no hint' }, { on: kept[2], text: 'With the relic' }] : null,
       steps: steps + ' steps' + (was && was.best ? steps < was.best ? '. Your best was ' + was.best : '. Your best is ' + book.rooms[id].best : ''), relic: gem ? { pic: ART.relic(id), name: RELICS[id][0], line: RELICS[id][1] } : null }); UI.announce('Room cleared in ' + steps + ' steps');
   }
@@ -372,7 +387,7 @@
   function savedRun() { var run = A.store.get('run', null), at = run && typeof run === 'object' && find(run.room); return at ? { at: at, dirs: typeof run.dirs === 'string' ? run.dirs : '', easy: run.easy === true, hinted: run.hinted === true } : null; }
   function showTitle() {
     var run = savedRun(); if (run && !run.dirs && !open(run.at)) run = null; var first = !count(0) && !(run && run.dirs), on = onward(ROOMS[17]); if (!run && on) run = { at: on, dirs: '', easy: book.settings.easy };
-    mode = 'title'; UI.mode('title'); load(ROOMS[0], '', 'stage'); var b = first ? [['Begin', function () { play(ROOMS[0]); }]] : [];
+    mode = 'title'; UI.mode('title'); load(ROOMS[0], '', 'stage'); SOUND.place('crypt'); MUSIC.tune('map'); var b = first ? [['Begin', function () { play(ROOMS[0]); }]] : [];
     if (!first && run) b.push([(run.dirs ? 'Continue: ' : 'Next: ') + run.at.label, function () { play(run.at, run.dirs, run); }]);
     if (!first) b.push(['Map', function () { showMap(run && run.at); }], ['Journal', function () { showJournal(showTitle); }]); b.push(['Settings', function () { showSettings(showTitle); }]);
     UI.title({ first: first, buttons: b, lines: first ? ['Three wardens were set to guard the last ember.', 'They have forgotten why.', 'Go and remind them.'] : null, foot: first ? 'Press any key' : '' });
@@ -381,7 +396,7 @@
   function showMap(entry) {
     if (mode === 'room') { if (anim) advance(1e4); if (s.done) { finish(); return; } save(); calm(); }
     entry = entry && entry.world ? entry : cur && mode !== 'title' ? cur : onward(ROOMS[17]) || ROOMS[0];
-    mode = 'map'; sheet = entry.ix; pick = entry.world.rooms.indexOf(entry.room); drawSheet();
+    SOUND.place(null); MUSIC.tune('map'); mode = 'map'; sheet = entry.ix; pick = entry.world.rooms.indexOf(entry.room); drawSheet();
   }
   function nodesOf(w) { return ROOMS.filter(function (e) { return e.ix === w; }).map(function (e) { return { open: open(e), stars: knowsPar() && open(e) ? stars(e.id) : null }; }); }
   function drawSheet() {
@@ -410,7 +425,7 @@
   }
   function showSettings(back) {
     mode = 'settings'; UI.name('Settings'); var q = book.settings;
-    function row(k, label, note) { return { label: label, note: note, value: q[k], set: function (v) { q[k] = v; keep(); if (k === 'dpad') UI.dpad(v); } }; }
+    function row(k, label, note) { return { label: label, note: note, value: q[k], set: function (v) { q[k] = v; keep(); if (k === 'dpad') UI.dpad(v); if (typeof v === 'number') { SOUND.levels(q); if (k === 'effects') SOUND.play('key'); } } }; }
     var rows = [row('music', 'Music'), row('ambience', 'Ambience'), row('effects', 'Effects'), row('easy', 'Easy mode', 'Start each room with half as much health again. Everything still counts.'), row('shake', 'Screen shake')];
     if (A.touch.isCoarse()) rows.push(row('dpad', 'Direction buttons', 'Arrows under the room, as well as swiping.')); UI.settings(rows, back); totals();
   }
@@ -438,7 +453,7 @@
   function update(dt) {
     var ms = dt * 1000; if (mode !== 'room') return;
     if (waiting && !anim) { var m = waiting; waiting = null; if (m.id === asked) ASK.answer(m, hear); }
-    var gone = isLost() && !anim; UI.lost(gone); view.lost = gone; view.mark = hint && !anim ? hint.i : -1; preview();
+    var gone = isLost() && !anim; if (gone && !view.lost) SOUND.play('lost'); UI.lost(gone); view.lost = gone; feel(); view.mark = hint && !anim ? hint.i : -1; preview();
     view.route = hint && hint.level > 1 && !anim ? { tiles: tilesOf(hint.dirs).slice(0, -1) } : plan && plan.tiles ? plan : null;
     if (nudge && (nudge.t += ms) > 110) nudge = null;
     if (hurt > 0) hurt -= ms;
@@ -450,7 +465,7 @@
   function camGoal() { return Math.max(0, Math.min(W - VIEW.cols * T, heroAt().x + 16 - VIEW.cols * T / 2)); }
   function draw(ctx, dt) {
     var w = VIEW.cols * T * 2, h = VIEW.rows * T * 2;
-    var t0 = performance.now(); pad();
+    var t0 = performance.now(); pad(); SOUND.frame(A.isPaused());
     clock += dt * 1000;
     if (mode === 'map') { ctx.imageSmoothingEnabled = false; bufCtx.clearRect(0, 0, W, H); SCENE.map(bufCtx, VIEW.cols * T, WORLDS[sheet], nodesOf(sheet), pick, clock, still.matches); ctx.drawImage(buf, 0, 0, W * 2, H * 2); return; }
     view.hero = heroAt(); view.calm = still.matches; view.draw(bufCtx, clock); if (mode === 'title') SCENE.title(bufCtx, narrow ? Math.round(camGoal()) : 0, VIEW.cols * T, clock, still.matches); present(ctx, dt, w, h);
@@ -468,6 +483,7 @@
 
   // ------------------------------------------------------------ boot
   A.init({ game: 'warrior', title: 'Warrior Legends', width: VIEW.cols * T * 2, height: VIEW.rows * T * 2, onRestart: restart, onPauseChange: function (on) { held = []; touch = null; zoomTo = 0; if (on) { if (mode === 'room') pauseMenu(); else A.pause(false); } } });
+  ['keydown', 'pointerdown', 'touchend'].forEach(function (n) { window.addEventListener(n, SOUND.wake, true); });      // browsers allow sound only after a first press
   A.input.capture(Object.keys(KEYS)); document.getElementById('gameCanvas').addEventListener('pointerleave', function () { card(-1); over = -1; }); A.input.onPointerDown(pointerDown); A.input.onPointerMove(pointerMove); A.input.onPointerUp(pointerUp);
   var buttons = [
     { id: 'play', on: 'map', label: 'Play', onClick: function () { var b = document.querySelectorAll('.wl-node')[pick]; if (b) b.click(); } },
@@ -482,7 +498,7 @@
   UI.init({ width: VIEW.cols * T * 2, height: VIEW.rows * T * 2, buttons: buttons, onRewind: rewind, onRestart: function () { A.restart(); }, onPause: function () { if (mode === 'room') A.pause(true); } });
   (upright.addEventListener ? upright.addEventListener.bind(upright, 'change') : upright.addListener.bind(upright))(function () { if (tall() === narrow) return; if (mode === 'room') { save(); try { sessionStorage.setItem('warrior.turned', '1'); } catch (e) {} } location.reload(); });
 
-  tidy(A.store.get('save2', null)); UI.dpad(book.settings.dpad);
+  tidy(A.store.get('save2', null)); UI.dpad(book.settings.dpad); SOUND.levels(book.settings);
   var turned = false; try { turned = sessionStorage.getItem('warrior.turned') === '1'; sessionStorage.removeItem('warrior.turned'); } catch (e) {}
   if (turned && savedRun()) backToRoom(); else showTitle();
   A.loop(update, draw);

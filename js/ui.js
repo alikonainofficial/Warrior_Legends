@@ -42,7 +42,7 @@
       el.buttons[b.id] = x;
     });
     el.say = make('div', 'wl-say', el.frame); el.card = make('div', 'wl-card', el.frame); el.live = make('div', 'wl-sr', el.stage); el.live.setAttribute('aria-live', 'polite');
-    root.addEventListener('keydown', keys, true); root.addEventListener('resize', layout); layout();
+    sounds(); root.addEventListener('keydown', keys, true); root.addEventListener('resize', layout); layout();
   }
 
   function holdable(x, f) {
@@ -68,6 +68,12 @@
   function button(label, parent, f, cls) { var b = make('button', 'wl-btn' + (cls ? ' ' + cls : ''), parent); b.type = 'button'; b.textContent = label; b.addEventListener('click', f); return b; }
   function pic(c, parent, z) { c = copyOf(c); c.style.width = c.width * z + 'px'; c.style.height = c.height * z + 'px'; c.className = 'wl-pic'; c.setAttribute('aria-hidden', 'true'); parent.appendChild(c); return c; }
   function copyOf(c) { var o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); return o; }
+  // Menus answer with small sounds: a tick as you move, two notes as you choose.
+  var quiet = 0;
+  function sounds() {
+    el.stage.addEventListener('focusin', function (e) { if (Date.now() > quiet && document.body.getAttribute('data-wl') !== 'room' && /BUTTON|INPUT/.test(e.target.tagName)) root.SOUND.play('move'); });
+    el.stage.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('button'); if (b && (!el.bar.contains(b) || b.classList.contains('wl-on-map')) && b.getAttribute('aria-disabled') !== 'true') { quiet = Date.now() + 80; root.SOUND.play('select'); } }, true);
+  }
   function focus(b) { if (b) b.focus({ preventScroll: true }); }
 
   // Menus work by arrows as well as Tab: an arrow goes to the nearest thing that way. Outside a room the shell's own keys stay out of it.
