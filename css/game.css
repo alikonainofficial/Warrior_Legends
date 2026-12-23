@@ -66,3 +66,8 @@
   .arcade-body .arcade-top .arcade-back::before { content: "\2190 Club"; font-size: 13px; }
 }
 @media (pointer: coarse) { .wl-btn { min-height: 44px; } .wl-btn kbd { display: none; } }
+@media (max-height: 520px) {     /* a phone on its side: every line counts */
+  .arcade-body .arcade-stage { padding-top: 0; }
+  .wl-hud { height: 26px; }
+  .wl-bar { padding: 3px 4px; }
+}

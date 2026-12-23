@@ -18,7 +18,7 @@
   var ICONS = [['hp', 'Health', heart], ['atk', 'Attack', sword], ['def', 'Defence', function () { return ART.item('d'); }],
     ['k', 'Brass keys', function () { return ART.item('k'); }], ['m', 'Moon keys', function () { return ART.item('m'); }]];
 
-  // buttons: [{ id, label, key, onClick }]
+  // buttons: [{ id, label, key, onClick }], or onHold(true | false) for one that acts while it is held down
   function init(opts) {
     view = { w: opts.width, h: opts.height };
     el.frame = document.querySelector('.arcade-frame'); el.canvas = el.frame.querySelector('canvas'); el.stage = document.querySelector('.arcade-stage');
@@ -31,10 +31,18 @@
     el.bar = make('div', 'wl-bar'); el.frame.after(el.bar); el.buttons = {};
     opts.buttons.forEach(function (b) {
       var x = make('button', 'wl-btn', el.bar); x.type = 'button'; x.textContent = b.label; if (b.key) make('kbd', '', x).textContent = b.key;
-      x.addEventListener('click', b.onClick); el.buttons[b.id] = x;
+      if (b.onHold) holdable(x, b.onHold); else x.addEventListener('click', b.onClick);
+      el.buttons[b.id] = x;
     });
     el.say = make('div', 'wl-say', el.frame); el.live = make('div', 'wl-sr', el.stage); el.live.setAttribute('aria-live', 'polite');
     root.addEventListener('resize', layout); layout();
+  }
+
+  function holdable(x, f) {
+    x.addEventListener('pointerdown', function (e) { e.preventDefault(); x.setPointerCapture(e.pointerId); f(true); });
+    ['pointerup', 'pointercancel', 'lostpointercapture', 'keyup', 'blur'].forEach(function (n) { x.addEventListener(n, function () { f(false); }); });
+    x.addEventListener('keydown', function (e) { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); f(true); } });
+    x.addEventListener('contextmenu', function (e) { e.preventDefault(); }); x.style.touchAction = 'none';
   }
 
   // The canvas grows to fit the window. Where it costs little, its size is rounded so that one art pixel is a whole
@@ -52,6 +60,7 @@
     stats.k.box.classList.toggle('wl-none', !s.k); stats.m.box.classList.toggle('wl-none', !s.m);
     stats.steps.val.textContent = s.steps; stats.par.textContent = par ? '/ par ' + par : '';
   }
+  function scale() { return view.w / el.canvas.clientWidth; }     // canvas units per CSS pixel
   function title(text) { document.querySelector('.arcade-title').textContent = text; }
   function theme(bg) { document.documentElement.style.setProperty('--wl-bg', bg); }
   function enable(id, on) { el.buttons[id].disabled = !on; }
@@ -67,5 +76,5 @@
   function hush() { clearTimeout(sayTimer); el.say.classList.remove('wl-on'); }
   function announce(text) { el.live.textContent = text; }
 
-  root.UI = { init: init, layout: layout, hud: hud, title: title, theme: theme, enable: enable, say: say, hush: hush, announce: announce };
+  root.UI = { init: init, layout: layout, scale: scale, hud: hud, title: title, theme: theme, enable: enable, say: say, hush: hush, announce: announce };
 })(window);
