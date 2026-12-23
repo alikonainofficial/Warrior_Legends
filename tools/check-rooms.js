@@ -1,185 +1,55 @@
 #!/usr/bin/env node
 /*
- * check-rooms.js — solvability and key-economy check for js/rooms.js.
- * Not loaded by the page. No dependencies:  node tools/check-rooms.js [--paths] [--json]
- *
- * Exhaustive BFS over (tile, doors opened, keys collected). Picking up a key never hurts,
- * so the only irreversible choice is which doors to spend keys on. For each room it reports:
- *   solvable, minimum moves (and the par that follows), the fewest doors a solution opens,
- *   keys and doors in the room, and whether a wrong choice is possible: a reachable state
- *   from which the trophy can no longer be reached ("trap") — that is a door decision.
- * Warnings: unsolvable; no decision (no trap and every solution spends every key).
+ * check-rooms.js — proves every room and measures how hard it is. No dependencies.
+ *   node tools/check-rooms.js [--paths] [--only w1-2]
+ * "luck" is the share of 400 random players who finish: each walks to a random reachable thing it can afford.
  */
 'use strict';
-var fs = require('fs');
-var path = require('path');
-var vm = require('vm');
+var fs = require('fs'), path = require('path'), vm = require('vm');
+var ctx = { console: console }; ctx.self = ctx; vm.createContext(ctx);
+['rules.js', 'solver.js', 'rooms.js'].forEach(function (f) { var p = path.join(__dirname, '..', 'js', f); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: p }); });
+var R = ctx.RULES, S = ctx.SOLVER, D = ['up', 'down', 'left', 'right'];
+var args = process.argv.slice(2), only = args.indexOf('--only') >= 0 ? args[args.indexOf('--only') + 1] : null;
 
-var COLS = 16, ROWS = 12;
-var MOVES = [[0, -1, 'U'], [0, 1, 'D'], [-1, 0, 'L'], [1, 0, 'R']];
+function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-function loadRooms(file) {
-  var src = fs.readFileSync(file, 'utf8');
-  var sandbox = { window: {} };
-  vm.createContext(sandbox);
-  vm.runInContext(src, sandbox, { filename: file });
-  return sandbox.ROOMS || sandbox.window.ROOMS;
+function randomPlayer(P, rand) {
+  var s = R.initial(P);
+  for (var turn = 0; turn < 80; turn++) {
+    var seen = {}, q = [s], picks = []; seen[s.at + '|' + s.flip] = 1;
+    for (var i = 0; i < q.length; i++) for (var d = 0; d < 4; d++) {
+      var o = R.step(P, q[i], D[d]); if (!o.state) continue;
+      if (o.state.done) { picks.push(o.state); continue; }
+      if (o.state.mask !== q[i].mask) { picks.push(o.state); continue; }
+      var k = o.state.at + '|' + o.state.flip; if (seen[k]) continue; seen[k] = 1; q.push(o.state);
+    }
+    if (!picks.length) return false;
+    s = picks[Math.floor(rand() * picks.length)];
+    if (s.done) return true;
+  }
+  return false;
 }
 
-function popcount(n) { var c = 0; while (n) { n &= n - 1; c++; } return c; }
-
-function parse(room) {
-  var g = room.grid, start = -1, goal = [], doorId = {}, keyId = {}, nd = 0, nk = 0, errs = [];
-  if (g.length !== ROWS) errs.push('grid has ' + g.length + ' rows, expected ' + ROWS);
-  for (var r = 0; r < g.length; r++) {
-    if (g[r].length !== COLS) errs.push('row ' + r + ' has ' + g[r].length + ' chars');
-    for (var c = 0; c < g[r].length; c++) {
-      var ch = g[r][c], i = r * COLS + c;
-      if ('#.STKD'.indexOf(ch) < 0) errs.push('bad char ' + JSON.stringify(ch) + ' at ' + c + ',' + r);
-      if ((r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1) && ch !== '#') errs.push('border not wall at ' + c + ',' + r);
-      if (ch === 'S') { if (start >= 0) errs.push('two starts'); start = i; }
-      if (ch === 'T') goal.push(i);
-      if (ch === 'D') doorId[i] = nd++;
-      if (ch === 'K') keyId[i] = nk++;
+var bad = 0;
+ctx.WORLDS.forEach(function (w) {
+  w.rooms.forEach(function (room) {
+    if (only && room.id !== only) return;
+    var P = R.parse(room, w), out = [];
+    if (P.errs.length) { console.log(room.id + ' INVALID ' + P.errs.join('; ')); bad++; return; }
+    var t = Date.now(), a = S.solve(P, R.initial(P)), ms = Date.now() - t;
+    var b = P.relicBit >= 0 ? S.solve(P, R.initial(P), { relic: true }) : null;
+    var rand = rng(7), wins = 0; for (var i = 0; i < 400; i++) if (randomPlayer(P, rand)) wins++;
+    var par = a.solvable ? Math.round(a.steps * 1.1) : null;
+    if (!a.solvable || (b && !b.solvable)) bad++;
+    if (room.boss) {            // the exit must be impossible to reach without beating the boss
+      var P2 = R.parse({ boss: room.boss, grid: room.grid.map(function (g) { return g.replace('B', '#'); }) }, w);
+      if (S.solve(P2, R.initial(P2)).solvable !== false) { out.push('BOSS CAN BE SKIPPED'); bad++; }
     }
-  }
-  if (start < 0) errs.push('no start');
-  if (!goal.length) errs.push('no trophy');
-  // Floor that can't be reached even with unlimited keys is dead space: it should be wall.
-  if (!errs.length) {
-    var seen = {}, stack = [start];
-    seen[start] = 1;
-    while (stack.length) {
-      var t0 = stack.pop();
-      for (var m = 0; m < 4; m++) {
-        var cc = t0 % COLS + MOVES[m][0], rr = ((t0 / COLS) | 0) + MOVES[m][1], t1 = rr * COLS + cc;
-        if (g[rr][cc] !== '#' && !seen[t1]) { seen[t1] = 1; stack.push(t1); }
-      }
-    }
-    for (var r2 = 0; r2 < ROWS; r2++) for (var c2 = 0; c2 < COLS; c2++) {
-      if (g[r2][c2] !== '#' && !seen[r2 * COLS + c2]) { errs.push('unreachable tile at ' + c2 + ',' + r2); r2 = ROWS; break; }
-    }
-  }
-  return { g: g, start: start, doorId: doorId, keyId: keyId, nd: nd, nk: nk, errs: errs };
-}
-
-function solve(room) {
-  var P = parse(room);
-  if (P.errs.length) return { errors: P.errs };
-  var nd = P.nd, g = P.g;
-  // state id = ((collected << nd) | opened) * 192 + tile
-  function enc(tile, opened, coll) { return ((coll * Math.pow(2, nd)) + opened) * 192 + tile; }
-
-  var index = new Map(), states = [], parent = [], via = [], dist = [], succ = [];
-  function add(tile, opened, coll, from, mv) {
-    var id = enc(tile, opened, coll);
-    var ix = index.get(id);
-    if (ix !== undefined) return ix;
-    ix = states.length;
-    index.set(id, ix);
-    states.push([tile, opened, coll]);
-    parent.push(from); via.push(mv); dist.push(from < 0 ? 0 : dist[from] + 1); succ.push(null);
-    return ix;
-  }
-
-  add(P.start, 0, 0, -1, '');
-  var wins = [];
-  for (var q = 0; q < states.length; q++) {
-    var s = states[q], tile = s[0], opened = s[1], coll = s[2];
-    var c0 = tile % COLS, r0 = (tile / COLS) | 0;
-    if (g[r0][c0] === 'T') { wins.push(q); succ[q] = []; continue; } // reaching the trophy ends the room
-    var held = popcount(coll) - popcount(opened), out = [];
-    for (var m = 0; m < 4; m++) {
-      var c = c0 + MOVES[m][0], r = r0 + MOVES[m][1], ch = g[r][c], t = r * COLS + c;
-      var no = opened, nc = coll;
-      if (ch === '#') continue;
-      if (ch === 'D') {
-        var bit = 1 << P.doorId[t];
-        if (!(opened & bit)) { if (held <= 0) continue; no = opened | bit; }
-      }
-      if (ch === 'K') nc = coll | (1 << P.keyId[t]);
-      out.push(add(t, no, nc, q, MOVES[m][2]));
-    }
-    succ[q] = out;
-  }
-
-  var res = {
-    states: states.length, keys: P.nk, doors: P.nd, solvable: wins.length > 0,
-    minMoves: null, minDoors: null, par: null, trap: false, trapExample: null, path: ''
-  };
-  if (!wins.length) return res;
-
-  var best = wins[0];
-  wins.forEach(function (w) { if (dist[w] < dist[best]) best = w; });
-  res.minMoves = dist[best];
-  res.par = Math.round(res.minMoves * 1.1);
-  res.minDoors = Math.min.apply(null, wins.map(function (w) { return popcount(states[w][1]); }));
-  var everyWinSpendsAll = wins.every(function (w) { return popcount(states[w][1]) >= P.nk; });
-  res.spendsAllKeys = everyWinSpendsAll;
-  for (var p = best, moves = []; p > 0; p = parent[p]) moves.push(via[p]);
-  res.path = moves.reverse().join('');
-
-  // Backward reachability: which states can still reach a win?
-  var pred = states.map(function () { return []; });
-  succ.forEach(function (out, i) { out.forEach(function (j) { pred[j].push(i); }); });
-  var alive = new Uint8Array(states.length), stack = wins.slice();
-  wins.forEach(function (w) { alive[w] = 1; });
-  while (stack.length) {
-    var x = stack.pop();
-    pred[x].forEach(function (y) { if (!alive[y]) { alive[y] = 1; stack.push(y); } });
-  }
-  for (var i = 0; i < states.length; i++) {
-    if (!alive[i]) {
-      res.trap = true;
-      var st = states[i], open = [];
-      Object.keys(P.doorId).forEach(function (t) { if (st[1] & (1 << P.doorId[t])) open.push((t % COLS) + ',' + ((t / COLS) | 0)); });
-      res.trapExample = 'opened ' + open.join(' ') + ' (c,r)';
-      break;
-    }
-  }
-  return res;
-}
-
-function main() {
-  var args = process.argv.slice(2);
-  var file = args.filter(function (a) { return a[0] !== '-'; })[0] || path.join(__dirname, '..', 'js', 'rooms.js');
-  var rooms = loadRooms(file);
-  if (!rooms || !rooms.length) { console.error('No ROOMS found in ' + file); process.exit(2); }
-  var bad = 0, decisions = 0, out = [];
-  rooms.forEach(function (room, i) {
-    var r = solve(room);
-    r.room = i + 1; r.name = room.name; r.declaredPar = room.par;
-    out.push(r);
-    var warn = [];
-    if (r.errors) { warn.push('INVALID: ' + r.errors.join('; ')); bad++; }
-    else if (!r.solvable) { warn.push('UNSOLVABLE'); bad++; }
-    else {
-      if (r.trap) decisions++;
-      if (!r.trap && r.spendsAllKeys) warn.push('no decision: every solution spends every key');
-      else if (!r.trap) warn.push('no trap: a wrong door never loses the room');
-      if (room.par !== r.par) { warn.push('par in rooms.js is ' + room.par + ', checker says ' + r.par); bad++; }
-    }
-    if (args.indexOf('--json') < 0 && r.errors) console.log(pad(r.room + '. ' + room.name, 24) + 'INVALID    ' + r.errors.join('; '));
-    else if (args.indexOf('--json') < 0) {
-      console.log(
-        pad(r.room + '. ' + room.name, 24) +
-        (r.solvable ? 'solvable' : 'UNSOLVABLE').padEnd(11) +
-        ('moves ' + (r.minMoves == null ? '-' : r.minMoves)).padEnd(10) +
-        ('par ' + (r.par == null ? '-' : r.par)).padEnd(8) +
-        ('doors ' + (r.minDoors == null ? '-' : r.minDoors) + '/' + r.doors).padEnd(11) +
-        ('keys ' + r.keys).padEnd(8) +
-        (r.trap ? 'decision' : '-').padEnd(9) +
-        (warn.length ? ' WARN ' + warn.join('; ') : '')
-      );
-      if (args.indexOf('--paths') >= 0 && r.path) console.log('    path ' + r.path + (r.trapExample ? '\n    trap ' + r.trapExample : ''));
-    }
+    if (a.states > 150000) { out.push('TOO MANY STATES for the live hint'); bad++; }
+    if (b && b.solvable && b.steps - a.steps < 4) { out.push('relic is not a detour'); bad++; }
+    if (a.solvable && room.par !== par) { out.push('par should be ' + par); bad++; }
+    console.log([room.id.padEnd(6), room.name.padEnd(22), a.solvable ? 'steps ' + a.steps + ' par ' + par + ' hp ' + a.hp : 'UNSOLVABLE', b ? 'relic ' + (b.solvable ? b.steps : 'NO') : 'no relic', 'luck ' + (wins / 4).toFixed(1) + '%', a.states + ' states ' + ms + ' ms'].concat(out).join('  '));
+    if (args.indexOf('--paths') >= 0 && a.path) console.log('   ' + a.path.map(function (x) { return x[0].toUpperCase(); }).join('') + (b && b.path ? '\n   relic ' + b.path.map(function (x) { return x[0].toUpperCase(); }).join('') : ''));
   });
-  if (args.indexOf('--json') >= 0) console.log(JSON.stringify(out, null, 1));
-  else console.log('\n' + rooms.length + ' rooms, ' + decisions + ' with a door decision (a wrong door can lose the room), ' + bad + ' problem(s).');
-  process.exit(bad ? 1 : 0);
-}
-
-function pad(s, n) { s = String(s); while (s.length < n) s += ' '; return s; }
-
-if (require.main === module) main();
-module.exports = { solve: solve, loadRooms: loadRooms };
+});
+process.exit(bad ? 1 : 0);

@@ -1,0 +1,284 @@
+/*
+ * art.js — every picture in Warrior Legends, drawn in code. Prototype: sprites, tiles and light for 3 worlds.
+ * Art pixels: a tile is 32x32, a room is 480x352, shown at 2x with smoothing off.
+ */
+(function (root) {
+'use strict';
+var T = 32;
+function hex(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }
+function ramp() { return [].slice.call(arguments).map(hex); }         // dark → light, 5 steps
+var R = {
+  steel: ramp('#232a3d', '#465069', '#75829b', '#aebccd', '#eef6fb'), brass: ramp('#4a2a1c', '#8a5426', '#c98a35', '#f0c25e', '#fff0b0'),
+  teal: ramp('#0c2b38', '#13505a', '#1f8580', '#45c2ab', '#a5f2d3'), bone: ramp('#40364a', '#7a6c74', '#b8a99c', '#e4dac2', '#fffbe8'),
+  skin: ramp('#5a2c34', '#9a5548', '#d08a66', '#efb98d', '#ffe0ba'), leather: ramp('#23151a', '#45282a', '#6f4334', '#9c6845', '#c8946a'),
+  iron: ramp('#14141f', '#2a2b3a', '#45485a', '#6d7285', '#a4abba'), ghost: ramp('#1d2c5c', '#3560a0', '#5f9ed6', '#a5daf2', '#f0fdff'),
+  crab: ramp('#3a1430', '#7a2444', '#b8414a', '#e5795a', '#ffc08a'), moss: ramp('#122a24', '#20493a', '#3c7449', '#74a552', '#c0d675'),
+  ember: ramp('#5c1020', '#a82a20', '#e85c20', '#ffa632', '#fff0a0'), slag: ramp('#17121b', '#2f2630', '#4d3e47', '#76616a', '#a89398'),
+  violet: ramp('#24143f', '#47286f', '#7442a3', '#ab74d6', '#e6c2ff'), red: ramp('#4a0f22', '#8a1c30', '#cc3440', '#f26a5c', '#ffc0a0'),
+  wood: ramp('#24141a', '#472a25', '#6f4630', '#9a6a42', '#c69a62')
+};
+var L = (function () { var v = [-0.52, -0.68, 0.52], m = Math.hypot(v[0], v[1], v[2]); return v.map(function (x) { return x / m; }); })();
+var BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+// ---- sprite builder: solid parts, lit from the top left, cut to a 5-step ramp, then outlined
+function Sprite(w, h) { this.w = w; this.h = h; this.p = new Array(w * h); }
+Sprite.prototype = {
+  put: function (x, y, rmp, lum) {
+    x |= 0; y |= 0; if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    var d = (BAYER[y & 3][x & 3] / 16 - 0.5) * 0.35;
+    var i = Math.max(0, Math.min(4, Math.round(lum * 4 + d))); this.p[y * this.w + x] = rmp[i];
+  },
+  ball: function (cx, cy, rx, ry, rmp, gain) {
+    for (var y = Math.floor(cy - ry); y <= cy + ry; y++) for (var x = Math.floor(cx - rx); x <= cx + rx; x++) {
+      var nx = (x + 0.5 - cx) / rx, ny = (y + 0.5 - cy) / ry, q = nx * nx + ny * ny; if (q > 1) continue;
+      var nz = Math.sqrt(1 - q); this.put(x, y, rmp, 0.18 + (gain || 0) + 0.8 * Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]));
+    } return this;
+  },
+  limb: function (x0, y0, r0, x1, y1, r1, rmp, gain) {
+    var dx = x1 - x0, dy = y1 - y0, len = dx * dx + dy * dy || 1, R0 = Math.max(r0, r1) + 1;
+    for (var y = Math.floor(Math.min(y0, y1) - R0); y <= Math.max(y0, y1) + R0; y++) for (var x = Math.floor(Math.min(x0, x1) - R0); x <= Math.max(x0, x1) + R0; x++) {
+      var t = Math.max(0, Math.min(1, ((x + .5 - x0) * dx + (y + .5 - y0) * dy) / len)), r = r0 + (r1 - r0) * t;
+      var nx = (x + .5 - x0 - dx * t) / r, ny = (y + .5 - y0 - dy * t) / r, q = nx * nx + ny * ny; if (q > 1) continue;
+      this.put(x, y, rmp, 0.18 + (gain || 0) + 0.8 * Math.max(0, nx * L[0] + ny * L[1] + Math.sqrt(1 - q) * L[2]));
+    } return this;
+  },
+  poly: function (pts, rmp, l0, l1) {   // flat shape, l0 at its top to l1 at its bottom
+    var ys = pts.map(function (p) { return p[1]; }), a = Math.min.apply(0, ys), b = Math.max.apply(0, ys);
+    for (var y = Math.floor(a); y <= b; y++) { var xs = [], Y = y + .5;
+      for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) { var p = pts[i], q = pts[j]; if ((p[1] > Y) !== (q[1] > Y)) xs.push(p[0] + (Y - p[1]) * (q[0] - p[0]) / (q[1] - p[1])); }
+      xs.sort(function (m, n) { return m - n; });
+      for (var k = 0; k + 1 < xs.length; k += 2) for (var x = Math.round(xs[k]); x < Math.round(xs[k + 1]); x++) { var u = xs[k + 1] - xs[k] || 1; this.put(x, y, rmp, l0 + (l1 - l0) * (y - a) / (b - a || 1) - 0.22 * ((x - xs[k]) / u - 0.4)); }
+    } return this;
+  },
+  dot: function (x, y, c, w, h) { for (var j = 0; j < (h || 1); j++) for (var i = 0; i < (w || 1); i++) this.p[(y + j | 0) * this.w + (x + i | 0)] = typeof c === 'string' ? hex(c) : c; return this; },
+  render: function (outline) {
+    var c = document.createElement('canvas'); c.width = this.w; c.height = this.h; var g = c.getContext('2d'), im = g.createImageData(this.w, this.h), o = hex(outline || '#0b0a14');
+    for (var y = 0; y < this.h; y++) for (var x = 0; x < this.w; x++) {
+      var i = y * this.w + x, q = this.p[i];
+      if (!q && ((x && this.p[i - 1]) || (x < this.w - 1 && this.p[i + 1]) || (y && this.p[i - this.w]) || (y < this.h - 1 && this.p[i + this.w]))) q = o;
+      if (q) { im.data[i * 4] = q[0]; im.data[i * 4 + 1] = q[1]; im.data[i * 4 + 2] = q[2]; im.data[i * 4 + 3] = 255; }
+    } g.putImageData(im, 0, 0); return c;
+  }
+};
+
+// ---- the hero. Drawn in a 72x60 space, then scaled to 0.86 so his helm does not hide the tile above him.
+// Sprite is 62x56; the point between his feet is at (HERO.x, HERO.y).
+var HERO = { x: 25, y: 53, k: 0.86 };
+function Figure() { Sprite.call(this, 62, 56); }
+Figure.prototype = Object.create(Sprite.prototype);
+Figure.prototype.fx = function (x) { return x * HERO.k + 1; }; Figure.prototype.fy = function (y) { return y * HERO.k + 4; };
+Figure.prototype.ball = function (x, y, rx, ry, r, g) { return Sprite.prototype.ball.call(this, this.fx(x), this.fy(y), rx * HERO.k, ry * HERO.k, r, g); };
+Figure.prototype.limb = function (x, y, a, u, v, b, r, g) { return Sprite.prototype.limb.call(this, this.fx(x), this.fy(y), Math.max(0.75, a * HERO.k), this.fx(u), this.fy(v), Math.max(0.75, b * HERO.k), r, g); };
+Figure.prototype.poly = function (p, r, a, b) { var t = this; return Sprite.prototype.poly.call(this, p.map(function (q) { return [t.fx(q[0]), t.fy(q[1])]; }), r, a, b); };
+Figure.prototype.dot = function (x, y, c, w, h) { return Sprite.prototype.dot.call(this, Math.round(this.fx(x)), Math.round(this.fy(y)), c, w, h); };
+var K = {
+ black:ramp('#0d0e18','#1c2033','#333a56','#5d6990','#c4d4f2'), blood:ramp('#3d0a1c','#741428','#b0222f','#e2473c','#ff9a6a'),
+ emberL:ramp('#a82a10','#f06a14','#ffb02e','#ffe27a','#fffbe0'), ice:ramp('#0c5a8c','#1fa0d8','#5fe0ff','#b8f6ff','#ffffff'),
+ night:ramp('#101a2c','#1c2f48','#2f4d6b','#4f7d98','#a4d6dd'), fur:ramp('#2a2026','#54424a','#86706e','#bba598','#f0e2cf'),
+ silver:ramp('#2a3150','#566488','#8fa0c0','#c9d6ea','#ffffff'), gold:ramp('#5a2f16','#a06420','#dd9f38','#ffd86e','#fff6c4'), blue:ramp('#101c4a','#1c3a8c','#2f66d0','#5fa0ff','#c0e4ff'),
+ hood:ramp('#120f26','#221d42','#3a3168','#5f529c','#a99be4')};
+function legs(s,w,y,m,kn,boot){ s.limb(24,37+y,4,21+w*2.4,47,3.4,m,-.05).limb(21+w*2.4,47,3.2,19.6+w*3,54,2.8,m,.02).limb(32,37+y,4,35-w*2.4,47,3.4,m,-.05).limb(35-w*2.4,47,3.2,36.6-w*3,54,2.8,m,.02);
+ s.ball(20.8+w*2.4,46.6,3.3,3.2,kn,.12).ball(35.2-w*2.4,46.6,3.3,3.2,kn,.12).ball(18.6+w*3,55.4,4.6,2.6,boot,.05).ball(37.6-w*3,55.4,4.6,2.6,boot,.05);}
+function blade(s,x0,y0,x1,y1,wd,met,core){ var dx=x1-x0,dy=y1-y0,l=Math.hypot(dx,dy),nx=-dy/l*wd,ny=dx/l*wd,tx=x1-dx/l*wd*2.2,ty=y1-dy/l*wd*2.2;
+ s.poly([[x0+nx,y0+ny],[tx+nx,ty+ny],[x1,y1],[tx,ty],[x0,y0]],met,1.05,.85).poly([[x0-nx,y0-ny],[tx-nx,ty-ny],[x1,y1],[tx,ty],[x0,y0]],met,.62,.42);
+ if(core){s.limb(x0+dx*.06,y0+dy*.06,.95,x0+dx*.74,y0+dy*.74,.7,core,.45);} }
+// The Ember Knight: blackened plate, horned helm, burning eyes, greatsword with an ember core. The default hero.
+function emberKnight(a){a=a||{};var cape=a.cape||K.blood;var s=new Figure(),w=Math.sin((a.t||0)*6.283),y=-Math.abs(w)*1.3+(a.b||0),k=a.hit||0,f=Math.sin((a.t||0)*6.283+1)*1.6;
+ // torn cape, streaming to the left
+ s.poly([[17,18+y],[38,18+y],[41,36],[37,51],[33,45],[28,54],[23,46],[16,53+f*.4],[13,46],[6,50+f],[11,34]],cape,.5,.08);
+ legs(s,w,y,K.black,K.black,K.black);
+ s.poly([[23,34+y],[33,34+y],[34,45+y],[28,49+y],[22,45+y]],cape,.8,.4);
+ s.poly([[17,20+y],[39,20+y],[35.5,33+y],[34,38+y],[22,38+y],[20.5,33+y]],K.black,.72,.3);
+ s.poly([[20,20.5+y],[27.4,20.5+y],[27.4,30+y],[22.5,28+y]],K.black,.95,.55).poly([[28.6,20.5+y],[36,20.5+y],[33.5,28+y],[28.6,30+y]],K.black,.78,.42);
+ s.poly([[28,22+y],[30.4,25+y],[28,29+y],[25.6,25+y]],K.emberL,1,.7);
+ s.poly([[21,34+y],[35,34+y],[35,36.6+y],[21,36.6+y]],R.leather,.7,.4).dot(26,34+y,hex('#f0c25e'),4,3);
+ // left arm
+ s.limb(15,23+y,3.6,12,32+y,3,K.black).limb(12,32+y,3,15,39+y,2.8,K.black,.08).ball(15.2,40+y,2.8,2.8,R.leather,.1);
+ // sword arm + greatsword
+ var hx=46+k*3,hy=36+y-k*5; blade(s,hx,hy-2,hx+15+k*9,3+y+k*24,3.7,R.steel,K.emberL); s.limb(hx-4,hy-4.6,1.5,hx+7,hy+.4,1.5,R.brass,.15).limb(hx,hy,1.3,hx-3.6,hy+7,1.2,R.leather,.1).ball(hx-4.2,hy+8.4,1.8,1.8,R.brass,.15);
+ s.limb(41,23+y,3.6,45,30+y,3,K.black).limb(45,30+y,3,hx-1,hy+2,2.8,K.black,.08).ball(hx-1,hy+2.6,2.9,2.7,R.leather,.12);
+ // layered, pointed pauldrons
+ s.poly([[7,20+y],[14,14+y],[22,17+y],[21,25+y],[12,27+y]],K.black,1,.35).poly([[49,20+y],[42,14+y],[34,17+y],[35,25+y],[44,27+y]],K.black,.85,.3);
+ s.limb(9,19.4+y,.8,20,16.4+y,.8,R.brass,.3).limb(47,19.4+y,.8,36,16.4+y,.8,R.brass,.3).limb(11,24+y,.7,20,22.6+y,.7,K.black,.5).limb(45,24+y,.7,36,22.6+y,.7,K.black,.3);
+ // collar scarf
+ s.limb(21,18+y,2.4,35,18+y,2.4,cape,.1);
+ // helm: narrow, swept fins, burning slit
+ s.limb(22,8+y,2.4,17,5+y,1.9,R.bone,-.05).limb(17,5+y,1.9,16,0.6+y,.7,R.bone,.05).limb(34,8+y,2.4,39,5+y,1.9,R.bone,-.05).limb(39,5+y,1.9,40,0.6+y,.7,R.bone,.05);
+ s.ball(28,9.6+y,7.4,7.6,K.black,.1).poly([[21,10+y],[35,10+y],[33,17+y],[28,20.4+y],[23,17+y]],K.black,.8,.35);
+ s.poly([[27,1.4+y],[29,1.4+y],[29.4,9+y],[28,11+y],[26.6,9+y]],K.black,1.2,.8);
+ s.poly([[21.6,9+y],[27.4,11.6+y],[27.4,13.4+y],[22.4,11.8+y]],K.emberL,1,.8).poly([[34.4,9+y],[28.6,11.6+y],[28.6,13.4+y],[33.6,11.8+y]],K.emberL,1,.8);
+ s.dot(28,14+y,hex('#12131f'),1,5).dot(25,15+y,hex('#12131f'),1,2).dot(31,15+y,hex('#12131f'),1,2);
+ return s.render('#07070f');}
+// The Shade: hood, streaming scarf, twin frost sabres.
+function shade(a){a=a||{};var s=new Figure(),w=Math.sin((a.t||0)*6.283),y=-Math.abs(w)*1.3,k=a.hit||0,f=Math.sin((a.t||0)*6.283+1)*1.8;
+ s.poly([[18,18+y],[38,18+y],[43,38],[45,51],[38,47],[33,54],[27,48],[20,53],[11,51],[13,36]],K.hood,.42,.06);
+ legs(s,w,y,K.night,K.night,R.leather);
+ s.poly([[19,20+y],[37,20+y],[34,34+y],[36,44+y],[31,47+y],[28,41+y],[25,47+y],[20,44+y],[22,34+y]],K.night,.75,.25);
+ s.limb(20,21+y,1.3,35,33+y,1.3,R.leather,.2).limb(36,21+y,1.3,21,33+y,1.3,R.leather,.1).ball(28,27+y,2.4,2.4,K.ice,.3);
+ s.poly([[21,33+y],[35,33+y],[35,36+y],[21,36+y]],R.leather,.75,.4);
+ // twin glowing sabres, held low and out
+ blade(s,12,40+y,2,58+y-k*8,2,K.silver,K.ice);blade(s,44,40+y-k*6,54,57+y-k*40,2,K.silver,K.ice);
+ s.limb(16,23+y,3,12.6,32+y,2.6,K.night).limb(12.6,32+y,2.6,12,38+y,2.4,R.leather,.05).limb(40,23+y,3,43.4,32+y,2.6,K.night).limb(43.4,32+y,2.6,44,38+y-k*4,2.4,R.leather,.05);
+ s.limb(8.5,39+y,1.1,15,42+y,1.1,R.brass,.2).limb(47.5,39+y-k*5,1.1,41,42+y-k*5,1.1,R.brass,.2);
+ s.poly([[11,22+y],[17,16+y],[23,19+y],[20,26+y]],K.silver,.85,.35).poly([[45,22+y],[39,16+y],[33,19+y],[36,26+y]],K.silver,.7,.3);
+ // streaming scarf
+ s.limb(34,19+y,2.6,46,17+y+f*.5,2.2,K.ice,-.35).limb(46,17+y+f*.5,2.2,55,22+y+f,1.1,K.ice,-.35);
+ // deep hood
+ s.poly([[28,-1+y+1],[37,6+y],[39,15+y],[34,21+y],[22,21+y],[17,15+y],[19,6+y]],K.hood,.95,.35);
+ s.poly([[28,5+y],[34,9+y],[34,15+y],[28,19+y],[22,15+y],[22,9+y]],K.hood,-.4,-.4);
+ s.poly([[22.6,11+y],[27,13+y],[27,14.6+y],[23.6,13.4+y]],K.ice,.75,.5).poly([[33.4,11+y],[29,13+y],[29,14.6+y],[32.4,13.4+y]],K.ice,.75,.5);
+ s.limb(22,19+y,2.4,34,19+y,2.4,K.ice,-.35);
+ return s.render('#050a12');}
+// The Dawnguard: white and gold plate, winged helm, kite shield.
+function dawnguard(a){a=a||{};var s=new Figure(),w=Math.sin((a.t||0)*6.283),y=-Math.abs(w)*1.3,k=a.hit||0,f=Math.sin((a.t||0)*6.283+1)*1.4;
+ s.poly([[17,19+y],[39,19+y],[43,38],[41,52],[34,49],[28,54],[22,49],[14,52+f],[12,38]],K.blue,.5,.08);
+ legs(s,w,y,K.silver,K.gold,K.silver);
+ s.poly([[22,35+y],[34,35+y],[35,46+y],[28,50+y],[21,46+y]],K.blue,.85,.4).limb(28,37+y,.7,28,48+y,.7,K.gold,.2);
+ s.poly([[17,20+y],[39,20+y],[35.5,33+y],[34,38+y],[22,38+y],[20.5,33+y]],K.silver,.85,.3);
+ s.limb(19,22+y,.8,28,30+y,.8,K.gold,.2).limb(37,22+y,.8,28,30+y,.8,K.gold,.2).ball(28,26+y,2.3,2.8,K.ice,.3);
+ s.poly([[21,34+y],[35,34+y],[35,36.8+y],[21,36.8+y]],K.gold,.85,.45);
+ s.limb(41,23+y,3.4,44,31+y,3,K.silver);var hx=46+k*3,hy=36+y-k*5;blade(s,hx,hy-2,hx+14+k*9,4+y+k*24,2.8,K.silver,K.ice);s.limb(hx-4,hy-4.4,1.4,hx+6.4,hy+.2,1.4,K.gold,.2).limb(hx,hy,1.2,hx-3,hy+6,1.2,R.leather,.1).ball(hx-3.6,hy+7.4,1.7,1.7,K.gold,.2).limb(44,31+y,3,hx,hy+2,2.7,K.silver,.05);
+ // kite shield
+ s.limb(15,23+y,3.4,12,31+y,3,K.silver).poly([[4,25+y],[11.5,22+y],[19,25+y],[18,38+y],[11.5,48+y],[5,38+y]],K.gold,.95,.4).poly([[6,27+y],[11.5,24.6+y],[17,27+y],[16,37+y],[11.5,45+y],[7,37+y]],K.blue,.9,.35).poly([[11.5,27+y],[14,33+y],[11.5,40+y],[9,33+y]],K.ice,1,.6);
+ s.ball(15.4,20+y,6,5,K.silver,.1).ball(40.6,20+y,6,5,K.silver,.05).limb(10,22.6+y,.8,20,22.6+y,.8,K.gold,.25).limb(36,22.6+y,.8,46,22.6+y,.8,K.gold,.2);
+ // winged helm
+ s.poly([[21,9+y],[14,0+y],[14.6,4+y],[12.6,4+y],[15,8+y],[13.8,9+y],[20,14+y]],K.silver,1.1,.6).poly([[35,9+y],[42,0+y],[41.4,4+y],[43.4,4+y],[41,8+y],[42.2,9+y],[36,14+y]],K.silver,1,.5);
+ s.ball(28,10+y,7.4,8,K.silver,.08).poly([[21,10+y],[35,10+y],[33.4,17+y],[28,20.4+y],[22.6,17+y]],K.silver,.85,.4).poly([[21.4,8.6+y],[34.6,8.6+y],[34,10.4+y],[22,10.4+y]],K.gold,1,.6);
+ s.poly([[22.4,11+y],[33.6,11+y],[32.8,13.6+y],[29,13.6+y],[29,18+y],[27,18+y],[27,13.6+y],[23.2,13.6+y]],K.blue,-.3,-.3).dot(24,11.6+y,hex('#b8f6ff'),2,2).dot(30.6,11.6+y,hex('#b8f6ff'),2,2).poly([[27,1+y],[29,1+y],[29,9+y],[27,9+y]],K.gold,1,.6);
+ return s.render('#0a0c1c');}
+var HEROES = { ember: emberKnight, shade: shade, dawn: dawnguard };
+function hero(a) { return HEROES[(a && a.look) || root.ART.look](a); }
+
+// ---- foes. a = { t: 0..1 idle phase }. 40x44, feet at y = 41
+function skeleton(a) {
+  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .8;
+  s.limb(17, 29, 1.7, 15.5, 38, 1.5, R.bone).limb(23, 29, 1.7, 24.5, 38, 1.5, R.bone).ball(14.6, 39.6, 3.2, 1.8, R.bone).ball(25.4, 39.6, 3.2, 1.8, R.bone);
+  s.ball(20, 29 + y, 5, 2.8, R.bone, -.1).limb(20, 18 + y, 1.4, 20, 29 + y, 1.4, R.bone, -.1);
+  for (var i = 0; i < 3; i++) s.limb(14.4 + i * .5, 20.4 + i * 2.9 + y, 1.1, 25.6 - i * .5, 20.4 + i * 2.9 + y, 1.1, R.bone, .02);
+  s.limb(14, 19 + y, 1.6, 9.6, 26 + y, 1.4, R.bone).limb(9.6, 26 + y, 1.4, 11, 31 + y, 1.4, R.bone).limb(26, 19 + y, 1.6, 30.5, 25 + y, 1.4, R.bone);
+  s.limb(31, 29 + y, 1.2, 33, 10 + y, 1.6, R.iron, .15).limb(28.6, 26.4 + y, 1.1, 34, 27 + y, 1.1, R.leather, .2);
+  s.ball(20, 11 + y, 7.2, 6.8, R.bone, .06).poly([[16, 15 + y], [24, 15 + y], [23, 19.5 + y], [17, 19.5 + y]], R.bone, .62, .4);
+  s.dot(15.5, 10 + y, '#160d1c', 3, 4).dot(21.5, 10 + y, '#160d1c', 3, 4).dot(16.4, 11.4 + y, '#ff6a4a', 1, 2).dot(22.4, 11.4 + y, '#ff6a4a', 1, 2).dot(19, 14 + y, '#3a2c3c', 2, 1);
+  s.dot(18, 17 + y, '#40364a', 1, 2).dot(20, 17 + y, '#40364a', 1, 2).dot(22, 17 + y, '#40364a', 1, 2);
+  return s.render();
+}
+function knight(a) {
+  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .6;
+  s.poly([[9, 17 + y], [31, 17 + y], [33, 38], [20, 40], [7, 38]], R.violet, .4, .08);
+  s.limb(15, 30, 3.6, 14, 38, 3.2, R.iron).limb(25, 30, 3.6, 26, 38, 3.2, R.iron).ball(13.4, 39.4, 4.4, 2.3, R.iron, .1).ball(26.6, 39.4, 4.4, 2.3, R.iron, .1);
+  s.ball(20, 25 + y, 9.4, 8.6, R.iron, .08).poly([[17, 19 + y], [23, 19 + y], [22, 33 + y], [18, 33 + y]], R.bone, .6, .3);
+  s.ball(10.4, 18.4 + y, 5.2, 4.4, R.iron, .16).ball(29.6, 18.4 + y, 5.2, 4.4, R.iron, .16).limb(8, 15 + y, 1.4, 5.5, 10.5 + y, .7, R.bone).limb(32, 15 + y, 1.4, 34.5, 10.5 + y, .7, R.bone);
+  s.poly([[3, 21 + y], [14, 21 + y], [14, 31 + y], [8.5, 37 + y], [3, 31 + y]], R.iron, .75, .35).poly([[5, 23 + y], [12, 23 + y], [12, 30 + y], [8.5, 34 + y], [5, 30 + y]], R.violet, .7, .35).poly([[8.5, 24.5 + y], [11, 27.5 + y], [8.5, 31 + y], [6, 27.5 + y]], R.bone, 1, .6);
+  s.limb(32, 32 + y, 1.4, 34, 4 + y, 1.4, R.leather, .1).poly([[31, 4 + y], [38, 2 + y], [39, 9 + y], [36, 13 + y], [32, 11 + y]], R.steel, .9, .4);
+  s.ball(20, 11 + y, 7.4, 7.6, R.iron, .18).poly([[14, 10 + y], [26, 10 + y], [26, 13 + y], [14, 13 + y]], R.iron, .02, 0).dot(16, 11 + y, '#8de0ff', 2, 1).dot(22, 11 + y, '#8de0ff', 2, 1).poly([[19, 2 + y], [21, 2 + y], [21, 9 + y], [19, 9 + y]], R.bone, .9, .5);
+  return s.render();
+}
+function wraith(a) {
+  var s = new Sprite(40, 44), t = ((a && a.t) || 0) * 6.283, y = Math.sin(t) * 2 - 2;
+  s.poly([[10, 16 + y], [30, 16 + y], [32, 30 + y], [29 + Math.sin(t) * 2, 38 + y], [25, 33 + y], [20 + Math.cos(t) * 2, 41 + y], [15, 33 + y], [10 + Math.sin(t + 1) * 2, 38 + y], [8, 29 + y]], R.ghost, .62, .05);
+  s.ball(20, 14 + y, 10, 10.6, R.ghost, .0).ball(20, 16 + y, 6.4, 6.6, R.ghost, -.5).dot(16, 14 + y, '#f4ffff', 3, 3).dot(22, 14 + y, '#f4ffff', 3, 3);
+  s.limb(11, 21 + y, 2.4, 5, 27 + y + Math.sin(t), 1.6, R.ghost, .1).limb(29, 21 + y, 2.4, 35, 27 + y - Math.sin(t), 1.6, R.ghost, .1);
+  return s.render('#13224a');
+}
+function crab(a) {
+  var s = new Sprite(40, 44), w = Math.sin(((a && a.t) || 0) * 6.283);
+  for (var i = 0; i < 3; i++) { s.limb(11, 32 + i, 1.7, 5 - i + w * (i - 1), 37 + i, 1.1, R.crab).limb(29, 32 + i, 1.7, 35 + i - w * (i - 1), 37 + i, 1.1, R.crab); }
+  s.ball(20, 29, 13, 9.4, R.crab, .02).ball(20, 25, 9.6, 4.6, R.moss, .04).ball(14, 25, 2.4, 2, R.bone).ball(26, 26, 2, 1.6, R.bone);
+  s.limb(9, 27, 2.4, 6, 20 + w, 2.2, R.crab).ball(6.4, 15.6 + w, 5, 5.4, R.crab, .08).poly([[5, 8 + w], [8, 8 + w], [7, 16 + w]], R.crab, 0, 0);
+  s.limb(31, 27, 2.4, 34, 20 - w, 2.2, R.crab).ball(33.4, 15.6 - w, 5, 5.4, R.crab, .08).poly([[32, 8 - w], [35, 8 - w], [33, 16 - w]], R.crab, 0, 0);
+  s.limb(16, 23, 1.2, 15.5, 17, 1.2, R.crab).limb(24, 23, 1.2, 24.5, 17, 1.2, R.crab).ball(15.5, 16, 2.6, 2.6, R.bone, .15).ball(24.5, 16, 2.6, 2.6, R.bone, .15).dot(15, 16, '#120a18', 2, 2).dot(24, 16, '#120a18', 2, 2).dot(16, 33, '#3a1430', 8, 1);
+  return s.render();
+}
+function guard(a) {
+  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .7;
+  s.limb(15, 30, 3.6, 14, 38, 3.4, R.teal, -.1).limb(25, 30, 3.6, 26, 38, 3.4, R.teal, -.1).ball(13.4, 39.4, 4.4, 2.3, R.brass, -.1).ball(26.6, 39.4, 4.4, 2.3, R.brass, -.1);
+  s.ball(20, 25 + y, 10.4, 9.4, R.teal, -.06).ball(20, 27 + y, 5, 5, R.brass, -.05).ball(20, 27 + y, 3, 3, R.ghost, .15);
+  s.limb(10, 20 + y, 3.6, 6, 29 + y, 3, R.teal).limb(30, 20 + y, 3.6, 34, 27 + y, 3, R.teal);
+  s.limb(34.5, 38 + y, 1.3, 34.5, 6 + y, 1.3, R.brass).limb(31, 9 + y, 1, 31, 4 + y, .8, R.brass, .2).limb(38, 9 + y, 1, 38, 4 + y, .8, R.brass, .2).limb(31, 9.6 + y, 1, 38, 9.6 + y, 1, R.brass);
+  s.ball(20, 11.4 + y, 9, 8.6, R.brass, .02).ball(20, 12 + y, 5.8, 5.4, R.iron, .1).ball(20, 12 + y, 4.4, 4, R.ghost, -.05).dot(17, 11 + y, '#f4ffff', 2, 3).dot(22, 11 + y, '#f4ffff', 2, 3);
+  s.ball(20, 3.8 + y, 2.4, 1.8, R.brass, .15).ball(11, 12 + y, 1.8, 3, R.brass).ball(29, 12 + y, 1.8, 3, R.brass);
+  return s.render();
+}
+function eye(a, fire) {
+  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.4, C = fire ? R.ember : R.moss, M = fire ? R.slag : R.brass;
+  s.ball(20, 39, 8, 2.4, M, -.1).limb(20, 38, 2.4, 20, 28 + y, 2, M).limb(12, 26 + y, 1.6, 9, 10 + y, 1.4, M).limb(28, 26 + y, 1.6, 31, 10 + y, 1.4, M).limb(9, 10 + y, 1.4, 20, 3 + y, 1.4, M).limb(31, 10 + y, 1.4, 20, 3 + y, 1.4, M).ball(20, 3 + y, 2.4, 2, M, .15);
+  s.ball(20, 18 + y, 9.4, 9.4, R.bone, .06).ball(20, 18.6 + y, 5.8, 5.8, C, .12).ball(20, 18.6 + y, 2.2, 4.2, C, -.6).dot(16, 14 + y, '#ffffff', 2, 2).ball(20, 28.5 + y, 9, 2.4, M, .05);
+  return s.render();
+}
+function imp(a) {
+  var s = new Sprite(40, 44), t = ((a && a.t) || 0) * 6.283, y = Math.sin(t);
+  s.limb(16, 32, 2.4, 14, 38, 1.8, R.ember, -.2).limb(24, 32, 2.4, 26, 38, 1.8, R.ember, -.2).limb(27, 32, 1.4, 34, 28 + y * 2, 1, R.ember, -.1);
+  s.ball(20, 28 + y, 7.6, 7.4, R.ember, -.08).limb(13, 25 + y, 2, 7, 20 - y * 2, 1.8, R.ember).limb(27, 25 + y, 2, 33, 20 + y * 2, 1.8, R.ember);
+  s.ball(20, 17 + y, 9, 7.8, R.ember, .02).limb(13, 12 + y, 2.2, 8.5, 4 + y, .8, R.slag, .1).limb(27, 12 + y, 2.2, 31.5, 4 + y, .8, R.slag, .1);
+  s.poly([[14, 14 + y], [18.5, 16.5 + y], [18.5, 19 + y], [14, 18 + y]], R.ember, 1.2, 1.2).poly([[26, 14 + y], [21.5, 16.5 + y], [21.5, 19 + y], [26, 18 + y]], R.ember, 1.2, 1.2).dot(16.4, 16.5 + y, '#2a0812', 1, 2).dot(23, 16.5 + y, '#2a0812', 1, 2);
+  s.poly([[15, 21 + y], [25, 21 + y], [20, 24.5 + y]], R.slag, 0, 0).dot(17, 21 + y, '#fff0a0', 1, 1).dot(22, 21 + y, '#fff0a0', 1, 1).limb(20, 9 + y, 2, 20 + y, 2, .8, R.ember, .35);
+  return s.render('#260612');
+}
+function golem(a) {
+  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .6;
+  s.limb(13.5, 31, 4.6, 12.5, 38, 4.4, R.slag).limb(26.5, 31, 4.6, 27.5, 38, 4.4, R.slag);
+  s.ball(20, 23 + y, 13, 11, R.slag, .02).ball(6.6, 20 + y, 5.6, 5.6, R.slag, .06).ball(33.4, 20 + y, 5.6, 5.6, R.slag, .06).limb(5.4, 23 + y, 4, 5, 32 + y, 5, R.slag).limb(34.6, 23 + y, 4, 35, 32 + y, 5, R.slag);
+  s.ball(20, 10.6 + y, 7.4, 6.6, R.slag, .08);
+  [[20, 19, 16, 24], [16, 24, 21, 27], [21, 27, 18, 32], [16, 24, 10, 23], [21, 27, 28, 25], [5, 27, 8, 31], [33, 26, 36, 31]].forEach(function (q) { s.limb(q[0], q[1] + y, .8, q[2], q[3] + y, .7, R.ember, .45); });
+  s.poly([[15, 9 + y], [19, 10.6 + y], [15, 12.6 + y]], R.ember, 1.1, 1).poly([[25, 9 + y], [21, 10.6 + y], [25, 12.6 + y]], R.ember, 1.1, 1);
+  return s.render('#0c0810');
+}
+// bosses: 96x96, feet at y = 92
+function boneKing(a) {
+  var s = new Sprite(96, 96), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.4;
+  s.poly([[22, 34 + y], [74, 34 + y], [88, 92], [66, 88], [48, 93], [30, 88], [8, 92]], R.violet, .42, .06);
+  s.ball(48, 58 + y, 21, 20, R.iron, .04).poly([[40, 44 + y], [56, 44 + y], [54, 84 + y], [42, 84 + y]], R.violet, .75, .3);
+  for (var i = 0; i < 4; i++) s.limb(34 + i, 48 + i * 6 + y, 1.9, 62 - i, 48 + i * 6 + y, 1.9, R.bone, .02);
+  s.ball(24, 40 + y, 13, 10.6, R.iron, .14).ball(72, 40 + y, 13, 10.6, R.iron, .14);
+  [[14, 33, 6, 20], [22, 29, 18, 14], [74, 29, 78, 14], [82, 33, 90, 20]].forEach(function (q) { s.limb(q[0], q[1] + y, 3, q[2], q[3] + y, 1, R.bone); });
+  s.limb(18, 46 + y, 4, 12, 62 + y, 3.4, R.bone).ball(12, 64 + y, 4.6, 4.6, R.bone).limb(78, 46 + y, 4, 83, 60 + y, 3.4, R.bone).ball(83, 62 + y, 4.6, 4.6, R.bone);
+  s.limb(83, 90, 2, 84, 16 + y, 2, R.iron, .1).poly([[70, 16 + y], [84, 6 + y], [94, 12 + y], [95, 28 + y], [86, 22 + y], [76, 24 + y]], R.steel, 1, .35);
+  s.ball(48, 26 + y, 14.6, 14, R.bone, .05).poly([[40, 34 + y], [56, 34 + y], [54, 44 + y], [42, 44 + y]], R.bone, .62, .36);
+  s.ball(42, 26 + y, 4, 5, R.violet, -.6).ball(54.4, 26 + y, 4, 5, R.violet, -.6).ball(42, 27 + y, 1.8, 2.2, R.ghost, .5).ball(54.4, 27 + y, 1.8, 2.2, R.ghost, .5).dot(47, 32 + y, '#2a1c30', 3, 3);
+  for (i = 0; i < 5; i++) s.dot(42 + i * 3, 38 + y, '#40364a', 1, 5);
+  s.poly([[33, 17 + y], [63, 17 + y], [64, 11 + y], [66, 1 + y], [58, 9 + y], [55, -1 + y + 1], [48, 8 + y], [41, 0 + y], [38, 9 + y], [30, 1 + y], [32, 11 + y]], R.brass, .95, .4);
+  s.ball(48, 13.5 + y, 2.6, 2.4, R.red, .2).ball(38, 14 + y, 1.7, 1.7, R.ghost, .2).ball(58, 14 + y, 1.7, 1.7, R.ghost, .2);
+  return s.render();
+}
+
+function warden(a) {
+  var s = new Sprite(96, 96), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.4, w = Math.sin(((a && a.t) || 0) * 6.283 + 1) * 2, i;
+  for (i = 0; i < 7; i++) s.limb(18 + i * 10, 62 + y, 4, 12 + i * 12 + (i & 1 ? w : -w), 91, 2, R.moss, -.08);
+  s.ball(48, 60 + y, 27, 25, R.teal, -.08).limb(24, 42 + y, 8, 13, 66 + y, 7, R.teal, -.04).limb(72, 42 + y, 8, 82, 62 + y, 7, R.teal, -.04);
+  s.ball(24, 40 + y, 11, 9, R.brass, 0).ball(72, 40 + y, 11, 9, R.brass, 0).ball(12, 70 + y, 7, 6.4, R.brass, -.05).ball(83, 66 + y, 7, 6.4, R.brass, -.05);
+  s.ball(48, 62 + y, 12, 12, R.brass, -.05).ball(48, 62 + y, 8.4, 8.4, R.ghost, .1).limb(48, 55 + y, 1, 48, 69 + y, 1, R.iron).limb(41, 62 + y, 1, 55, 62 + y, 1, R.iron);
+  s.limb(84, 12 + y, 2.6, 84, 78 + y, 2.6, R.iron, .12).ball(84, 9 + y, 5, 5, R.iron, .15).limb(75, 21 + y, 2, 93, 21 + y, 2, R.iron, .12).limb(84, 80 + y, 3, 71, 71 + y, 2, R.iron, .12).limb(84, 80 + y, 3, 95, 71 + y, 2, R.iron, .12);
+  s.ball(48, 27 + y, 21, 20, R.brass, .02).ball(48, 28 + y, 14, 13, R.iron, .06).ball(48, 28 + y, 11.4, 10.6, R.ghost, -.22).ball(43, 28 + y, 2.6, 3.4, R.ghost, .8).ball(53, 28 + y, 2.6, 3.4, R.ghost, .8);
+  s.limb(48, 15 + y, 1.2, 48, 41 + y, 1.2, R.iron, .1).ball(27.4, 28 + y, 3.4, 5.6, R.brass, .08).ball(68.6, 28 + y, 3.4, 5.6, R.brass, .08);
+  for (i = 0; i < 8; i++) { var t = i / 8 * 6.283; s.ball(48 + Math.cos(t) * 17.4, 28 + y + Math.sin(t) * 16.4, 1.7, 1.7, R.brass, .3); }
+  s.ball(48, 6.6 + y, 7, 3.6, R.brass, .12).ball(37, 12 + y, 4, 3, R.moss, .1).ball(62, 14 + y, 3, 2.4, R.crab, .1).ball(34, 46 + y, 3.4, 2.6, R.moss, .1);
+  return s.render('#061018');
+}
+function titan(a) {
+  var s = new Sprite(96, 96), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.2;
+  s.limb(34, 72, 10, 31, 86, 10, R.slag, -.02).limb(62, 72, 10, 65, 86, 10, R.slag, -.02);
+  s.ball(48, 52 + y, 31, 27, R.slag, .02).ball(48, 54 + y, 14, 14, R.iron, .1).ball(48, 54 + y, 10.6, 10.6, R.ember, .3).ball(48, 55 + y, 5.6, 5.6, R.ember, .8);
+  for (var i = -1; i < 2; i++) s.limb(48 + i * 6, 44 + y, 1.3, 48 + i * 6, 65 + y, 1.3, R.iron, .1);
+  s.ball(15, 38 + y, 13, 12, R.slag, .08).ball(81, 38 + y, 13, 12, R.slag, .08).limb(12, 46 + y, 8, 10, 68 + y, 10, R.slag, .02).limb(84, 46 + y, 8, 86, 66 + y, 9, R.slag, .02);
+  s.limb(86, 90, 2.6, 86, 24 + y, 2.6, R.iron, .15).poly([[70, 8 + y], [95, 8 + y], [95, 27 + y], [70, 27 + y]], R.iron, 1, .45).poly([[68, 5 + y], [73, 5 + y], [73, 30 + y], [68, 30 + y]], R.brass, .9, .4);
+  s.ball(48, 21 + y, 15, 13, R.slag, .08).limb(35, 14 + y, 4.6, 24, 3 + y, 1.6, R.iron, .15).limb(61, 14 + y, 4.6, 66, 2 + y, 1.6, R.iron, .15);
+  s.poly([[37, 18 + y], [46, 22 + y], [45, 26 + y], [37, 24 + y]], R.ember, 1.2, 1).poly([[59, 18 + y], [50, 22 + y], [51, 26 + y], [59, 24 + y]], R.ember, 1.2, 1).poly([[40, 29 + y], [56, 29 + y], [53, 33 + y], [43, 33 + y]], R.ember, .9, .6);
+  for (i = 0; i < 4; i++) s.dot(42 + i * 4, 29 + y, '#17121b', 2, 3);
+  [[27, 42, 33, 50], [33, 50, 30, 60], [69, 42, 63, 50], [63, 50, 67, 62], [10, 34, 16, 41], [16, 41, 12, 47], [80, 33, 86, 42], [8, 62, 14, 69], [34, 76, 31, 84], [63, 76, 66, 84]].forEach(function (q) { s.limb(q[0], q[1] + y, 1, q[2], q[3] + y, 1, R.ember, .45); });
+  return s.render('#0c0810');
+}
+
+// ---- items, 24x24
+function item(k) {
+  var s = new Sprite(24, 24);
+  if (k === 'k' || k === 'm') { var c = k === 'k' ? R.brass : R.ghost;
+    s.ball(8, 8, 6, 6, c, .05); if (k === 'k') { for (var y = 6; y < 10; y++) for (var x = 6; x < 10; x++) s.p[y * 24 + x] = undefined; } else { for (y = 0; y < 24; y++) for (x = 0; x < 24; x++) if (Math.hypot(x - 10.5, y - 6) < 3.9) s.p[y * 24 + x] = undefined; }
+    s.limb(11.5, 11.5, 1.6, 20, 20, 1.6, c, .1).limb(17, 17, 1.2, 20, 14, 1.2, c, .1).limb(19.6, 19.6, 1.2, 22, 17, 1.2, c, .1); }
+  if (k === 'h') s.ball(12, 15, 7.4, 7, R.red, .08).ball(12, 10.6, 5.4, 2, R.red, .4).limb(12, 8, 2.6, 12, 4, 2.4, R.ghost, .1).ball(12, 3, 2.6, 1.8, R.wood, .1).dot(8, 13, '#ffffff', 2, 3);
+  if (k === 'a') s.poly([[3, 15], [15, 15], [21, 11], [9, 11]], R.steel, .95, .7).poly([[3, 15], [15, 15], [15, 20], [3, 20]], R.steel, .55, .3).poly([[15, 15], [21, 11], [21, 16], [15, 20]], R.steel, .35, .2).limb(8, 12, 1.4, 20, 2, 1, R.steel, .35).limb(6, 13.5, 1.2, 8.6, 11.4, 1.4, R.brass, .1);
+  if (k === 'd') s.poly([[4, 3], [20, 3], [20, 12], [12, 22], [4, 12]], R.steel, .9, .35).poly([[7, 6], [17, 6], [17, 11], [12, 18], [7, 11]], R.teal, .8, .4).limb(12, 6, 1, 12, 17, .9, R.brass, .2);
+  if (k === 'R') s.poly([[12, 1], [20, 8], [17, 19], [12, 23], [7, 19], [4, 8]], R.violet, 1, .45).poly([[12, 4], [16, 9], [12, 19], [8, 9]], R.violet, 1.25, .8).dot(9, 7, '#ffffff', 2, 2);
+  return s.render();
+}
+root.ART = { T: T, R: R, Sprite: Sprite, hex: hex, look: 'ember', hero: hero, HERO: HERO, HEROES: HEROES, item: item, foes: { crypt: [skeleton, knight, wraith], deep: [crab, guard, function (a) { return eye(a, false); }], forge: [imp, golem, function (a) { return eye(a, true); }] }, bosses: { crypt: boneKing, deep: warden, forge: titan } };
+})(typeof window !== 'undefined' ? window : globalThis);

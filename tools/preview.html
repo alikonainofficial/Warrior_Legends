@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Warrior Legends: look and rules preview</title>
+<style>
+body{margin:0;background:#0b0a14;color:#eef3ec;font:16px/1.45 "Pixelify Sans","Silkscreen","Courier New",monospace;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 8px}
+canvas{width:min(100%,960px);image-rendering:pixelated;border-radius:8px;touch-action:none}
+#bar{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;align-items:center;max-width:960px}
+select,button{font:inherit;color:#eef3ec;background:#1d2338;border:1px solid #59628a;border-radius:8px;padding:7px 12px;min-height:40px}
+b{color:#f0c25e}#msg{min-height:1.5em;color:#ffd166;text-align:center}
+</style></head><body>
+<div id="bar"><select id="pick" aria-label="Room"></select><select id="who" aria-label="Hero"><option value="ember">Ember Knight</option><option value="shade">The Shade</option><option value="dawn">The Dawnguard</option></select><span id="hud"></span><button id="undo">Undo (Z)</button><button id="again">Restart (R)</button></div>
+<canvas id="c" width="960" height="704" aria-label="Room"></canvas><div id="msg" role="status"></div>
+<script src="../js/rules.js"></script><script src="../js/solver.js"></script><script src="../js/rooms.js"></script><script src="../js/art.js"></script><script src="../js/scene.js"></script>
+<script>
+// Bare preview: real rules, real rooms, prototype art. No animation between steps, no sound, no menus.
+var $ = function (i) { return document.getElementById(i); }, v, hist, world, buf = document.createElement('canvas'); buf.width = 480; buf.height = 352;
+var b = buf.getContext('2d'), G = $('c').getContext('2d'); G.imageSmoothingEnabled = false;
+WORLDS.forEach(function (w, i) { var g = document.createElement('optgroup'); g.label = w.name; w.rooms.forEach(function (r, j) { var o = document.createElement('option'); o.value = i + ',' + j; o.textContent = r.id.slice(1).replace('-', '.') + ' ' + r.name; g.appendChild(o); }); $('pick').appendChild(g); });
+function load() { var q = $('pick').value.split(',').map(Number); world = WORLDS[q[0]]; v = new SCENE.View(q[0], world.rooms[q[1]], world); hist = []; say('Arrow keys or WASD, or tap beside the warrior. The number over a foe is the health it will cost you.'); hud(); }
+function say(t) { $('msg').textContent = t; }
+function hud() { var s = v.s; $('hud').innerHTML = 'Health <b>' + s.hp + '</b> · Attack <b>' + s.atk + '</b> · Defence <b>' + s.def + '</b> · Keys <b>' + s.k + '</b> · Moon keys <b>' + s.m + '</b> · Steps <b>' + s.steps + '</b>'; }
+var WHY = { locked: 'You need the matching key.', armoured: 'Your blade cannot hurt it yet. Find a whetstone or break its wards.', tooStrong: 'That fight would kill you.', gaze: 'That step would kill you.', current: 'The current is too strong.', lava: 'Lava.', done: '' };
+function go(d) { var o = RULES.step(v.P, v.s, d); if (!o.state) { if (WHY[o.refused]) say(WHY[o.refused]); return; }
+  hist.push(v.s); var changed = o.state.mask !== v.s.mask; v.s = o.state; hud(); say('');
+  if (v.s.done) { say('Room cleared in ' + v.s.steps + ' steps.' + (v.P.relicBit >= 0 && RULES.has(v.P, v.s.mask, v.P.relicBit) ? ' Relic found!' : '')); return; }
+  if (changed) setTimeout(function (s) { if (s === v.s && SOLVER.solve(v.P, s).solvable === false) say('This path is lost: the exit can no longer be reached. Undo or restart.'); }, 30, v.s); }
+function undo() { if (hist.length) { v.s = hist.pop(); hud(); say(''); } }
+var K = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+addEventListener('keydown', function (e) { if (K[e.code]) { e.preventDefault(); go(K[e.code]); } else if (e.code === 'KeyZ') undo(); else if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) load(); });
+$('c').addEventListener('pointerdown', function (e) { var r = this.getBoundingClientRect(), dx = (e.clientX - r.left) / r.width * 15 - v.s.at % 15 - .5, dy = (e.clientY - r.top) / r.height * 11 - Math.floor(v.s.at / 15) - .5; go(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up')); });
+$('pick').onchange = function () { load(); this.blur(); }; $('who').onchange = function () { ART.look = this.value; this.blur(); }; $('undo').onclick = undo; $('again').onclick = load; load();
+(function f(t) { v.draw(b, t); G.drawImage(buf, 0, 0, 960, 704); requestAnimationFrame(f); })(0);
+</script></body></html>
