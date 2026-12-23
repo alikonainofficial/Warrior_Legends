@@ -7,7 +7,6 @@
   'use strict';
   var A = window.Arcade, RU = window.RULES, UI = window.UI, SCENE = window.SCENE, T = 32;
   var STEP_MS = 130, SWEEP_MS = 62;    // one tile on foot; one tile carried by a current
-  var SWING_MS = 300;                  // sword up, down, through
   var PUSH_MS = 110;                   // a door starts to swing before he steps through
   var HOLD_MS = 180;                   // a press shorter than this is always exactly one step
   var KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
@@ -47,7 +46,7 @@
     face = dir;
     var o = RU.step(P, s, dir);
     if (o.refused) { refuse(o, dir); return false; }
-    var from = s; hist.push(s); s = o.state; dirs += LETTER[dir]; UI.hush(); save(); nudge = null; stuck = null;
+    card(-1); var from = s; hist.push(s); s = o.state; dirs += LETTER[dir]; UI.hush(); save(); nudge = null; stuck = null;
     if (instant) settle(); else { anim = script(o.events); vis = copy(from); UI.enable('undo', true); }
     return true;
   }
@@ -58,6 +57,7 @@
     var ch = P.cells[o.at], why = { locked: ch === 'M' ? 'Needs a moon key' : 'Needs a brass key', armoured: 'Your blade can\u2019t hurt it yet', gaze: 'That step would kill you',
       current: 'The current is too strong', lava: 'That is lava now' }[o.refused];
     if (o.refused === 'tooStrong') why = 'It would kill you: costs ' + RU.cost(P, s, ch) + ', you have ' + s.hp;
+    if (/armoured|tooStrong/.test(o.refused)) view.pulse(o.at);
     nudge = { dir: dir, t: 0 }; travel = []; buffer = null; if (why) sayAtHero(why);
   }
   function sayAtHero(text) {
@@ -72,13 +72,31 @@
     events.forEach(function (e, n) {
       if (e.t === 'move') {
         var fight = events[n + 1] && events[n + 1].t === 'fight' ? [events[n + 1]] : null;
-        if (fight) { legs.push({ from: e.from, to: e.from, dir: e.dir, ms: SWING_MS, swing: true, start: early, hit: fight, end: [] }); early = []; }
+        if (fight) { legs.push({ from: e.from, to: e.from, at: e.to, dir: e.dir, ms: 700, fight: fight[0], start: early, end: [] }); early = []; }
         if (first && /[DM]/.test(P.cells[e.to]) && events[n + 1] && events[n + 1].t === 'take') { legs.push({ from: e.from, to: e.from, dir: e.dir, ms: PUSH_MS, still: true, start: early.concat(events[n + 1]), end: [] }); early = []; opened = events[n + 1]; }
         legs.push({ from: e.from, to: e.to, dir: e.dir, ms: first ? STEP_MS : SWEEP_MS, swept: !first, start: early, end: [] }); early = []; first = false;
       } else if (e.t === 'fight' || e === opened) return;            // already played, before the step
       else if (legs.length && e.t !== 'crumble') legs[legs.length - 1].end.push(e); else early.push(e);
     });
     return { legs: legs, i: 0, t: 0 };
+  }
+  // A fight is a list of beats: he strikes, it strikes back, and so on until his last blow. Long fights are told in at most
+  // four rounds, so that none takes more than 0.7 s (a boss: 1.6 s); the numbers that fly off him still add up to the price.
+  function duel(leg) {
+    var ch = leg.fight.foe, f = RU.foeAt(P, vis, ch), hits = Math.ceil(f.hp / (vis.atk - f.def)), boss = ch === 'B', rounds = Math.min(hits, boss ? 6 : 4), left = leg.fight.cost, t = 0, beats = [];
+    for (var r = 1; r <= rounds; r++) {
+      var last = r === rounds, len = last ? (hits === 1 ? 260 : 200) : boss ? 105 : [0, 0, 105, 68, 52][rounds];
+      beats.push({ t0: t, t1: t += len, last: last });
+      if (!last) { var part = Math.round(left / (rounds - r)); left -= part; beats.push({ t0: t, t1: t += len, back: true, lose: part }); }
+    }
+    leg.beats = beats; leg.ms = t; leg.hp = vis.hp;
+  }
+  function beat(leg, b, hurry) {
+    b.done = true;
+    var d = RU.DIRS[leg.dir], x = leg.from % P.cols * T + 16, y = Math.floor(leg.from / P.cols) * T;
+    if (b.back) { vis.hp -= b.lose; hurt = still.matches || hurry ? 0 : 110; if (b.lose && !hurry) view.float('-' + b.lose, x - d[0] * 8, y - 18); view.happen({ t: 'strike', i: leg.from, back: true }); UI.hud(vis, cur.room.par); return; }
+    if (b.last) { vis.hp = leg.hp; happen(leg.fight); if (hurry && leg.fight.cost) view.float('-' + leg.fight.cost, x, y - 18); } else view.happen({ t: 'strike', i: leg.at });
+    if (!hurry && !still.matches) { A.fx.hitstop(b.last ? 60 : 42); A.fx.shake(b.last ? 5 : 2, b.last ? 140 : 80); }
   }
   function happen(e) {
     var bit = e.i === undefined ? -1 : P.bit[e.i];
@@ -88,6 +106,7 @@
       if (e.ch === 'b') P.objs.forEach(function (o) { if (o.ch === 'c' && RU.has(P, vis.mask, o.bit) && !RU.has(P, s.mask, o.bit)) vis.mask -= P.pow[o.bit]; });
     }
     if (e.t === 'fight' || e.t === 'gaze') vis.hp -= e.cost;
+    if (e.t === 'take' && e.ch === 'h') view.float('+' + P.potion, e.i % P.cols * T + 16, Math.floor(e.i / P.cols) * T - 18, '#9df0b0');
     if (e.t === 'lever') vis.flip = 1 - vis.flip;
     if (e.t === 'gaze') hurt = 240;
     view.happen(e); view.s = vis; UI.hud(vis, cur.room.par);
@@ -96,12 +115,12 @@
   function advance(ms) {
     while (anim) {
       var leg = anim.legs[anim.i];
-      if (!anim.t) { face = leg.dir; leg.start.forEach(happen); vis.steps = s.steps; UI.hud(vis, cur.room.par); }
+      if (!anim.t) { if (leg.fight) duel(leg); face = leg.dir; leg.start.forEach(happen); vis.steps = s.steps; UI.hud(vis, cur.room.par); }
       anim.t += ms;
-      if (leg.hit && anim.t >= leg.ms * 0.4) { leg.hit.forEach(happen); leg.hit = null; }
+      if (leg.beats) leg.beats.forEach(function (b) { if (!b.done && anim.t >= b.t0 + (b.t1 - b.t0) * (b.last ? 0.42 : 0.5)) beat(leg, b, anim.t >= leg.ms + 50); });
       if (anim.t < leg.ms) return -1;
       ms = anim.t - leg.ms; anim.t = 0; vis.at = leg.to; leg.end.forEach(happen);
-      if (!leg.swing && !leg.still) { stride ^= 1; view.happen({ t: leg.swept ? 'sweep' : 'step', from: leg.to, x: leg.to % P.cols * T, y: Math.floor(leg.to / P.cols) * T }); }
+      if (!leg.fight && !leg.still) { stride ^= 1; view.happen({ t: leg.swept ? 'sweep' : 'step', from: leg.to, x: leg.to % P.cols * T, y: Math.floor(leg.to / P.cols) * T }); }
       if (++anim.i >= anim.legs.length) settle();
     }
     return ms;
@@ -111,17 +130,27 @@
     anim = null; vis = s; view.s = s; UI.hud(s, cur.room.par); UI.enable('undo', hist.length > 0);
     if (s.done && !leaving) { leaving = 1000; UI.announce('Room cleared in ' + s.steps + ' steps'); }
   }
+  // Mid-fight: poses him, moves the foe, and returns how far he leans toward it (0..1 of a tile).
+  function spar(leg, h) {
+    if (!leg.beats) return 0;
+    var b = leg.beats.filter(function (b) { return anim.t < b.t1; })[0] || leg.beats[leg.beats.length - 1], k = Math.min(1, (anim.t - b.t0) / (b.t1 - b.t0)), d = RU.DIRS[leg.dir], calm = still.matches;
+    if (b.back) { var r = calm ? 0 : Math.sin(k * Math.PI) * 9; view.duel = { i: leg.at, x: -d[0] * r, y: -d[1] * r, hit: true }; h.swing = 0; return k > 0.5 && !calm ? -0.07 : 0; }
+    h.swing = k < (b.last ? 0.38 : 0.42) ? 1 : k < 0.74 ? 2 : 3;
+    var struck = k >= (b.last ? 0.42 : 0.5); if (!(b.last && struck)) view.duel = { i: leg.at, x: struck && !calm ? d[0] * 3 : 0, y: struck && !calm ? d[1] * 3 : 0, white: struck && k < 0.8 };
+    return calm ? 0 : Math.sin(Math.min(1, k * 1.2) * Math.PI) * (b.last ? 0.34 : 0.24);
+  }
   // Where the hero is drawn, and how: { x, y, face, walk, swing, pose, relic, gear }
   function heroAt() {
+    view.duel = null;
     var h = { face: face, gear: cur.ix }, at = vis.at, x = at % P.cols * T, y = Math.floor(at / P.cols) * T;
     if (anim) {
       var leg = anim.legs[anim.i], k = Math.min(1, anim.t / leg.ms), a = leg.from, b = leg.to;
-      if (leg.swing) { h.swing = k < 0.36 ? 1 : k < 0.66 ? 2 : 3; k = still.matches ? 0 : Math.sin(Math.min(1, k * 1.25) * Math.PI) * 0.3; b = a + RU.DIRS[leg.dir][0] + RU.DIRS[leg.dir][1] * P.cols; }
+      if (leg.fight) { k = spar(leg, h); b = leg.at; }
       else if (!leg.swept && !leg.still) h.walk = Math.floor((stride + k) * 2) % 4;
-      if (!leg.swing && anim.legs.length === 1 && !walkingOn()) k = 1 - (1 - k) * (1 - k * 0.35);     // a single step slows as it lands
+      if (!leg.fight && anim.legs.length === 1 && !walkingOn()) k = 1 - (1 - k) * (1 - k * 0.35);     // a single step slows as it lands
       x = (a % P.cols + (b % P.cols - a % P.cols) * k) * T; y = (Math.floor(a / P.cols) + (Math.floor(b / P.cols) - Math.floor(a / P.cols)) * k) * T;
     } else if (nudge) { var n = Math.sin(nudge.t / 110 * Math.PI) * 2; x += RU.DIRS[nudge.dir][0] * n; y += RU.DIRS[nudge.dir][1] * n; }
-    if (hurt > 0) h.pose = 'hurt';
+    if (hurt > 0 && !(h.swing > 0)) h.pose = 'hurt';
     if (!anim && s.done) { h.pose = 'win'; h.face = 'down'; h.relic = P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit); }
     h.x = x; h.y = y; return h;
   }
@@ -130,7 +159,8 @@
   var held = [];      // codes held down, latest last: { code, dir, t }
   function playing() { return cur && !A.isPaused() && !A.ui.overlayVisible(); }
   function press(dir) {
-    travel = [];
+    travel = []; card(-1);
+    if (anim && anim.legs[anim.i].fight) { advance(1e4); if (buffer) { var was = buffer; buffer = null; step(was); } }     // any key finishes a fight, and no press is lost
     if (anim) {
       if (buffer) { advance(1e4); step(buffer); }     // two presses ahead: hurry, so that no press is ever lost
       buffer = dir;
@@ -144,6 +174,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey || !playing()) return;
     var dir = KEYS[e.code];
+    if (!dir && anim && anim.legs[anim.i].fight) advance(1e4);
     if (dir) { e.preventDefault(); if (!e.repeat) { hold(e.code, dir); press(dir); } }
     else if (e.code === 'KeyZ' || e.code === 'KeyU') undo();
   });
@@ -151,8 +182,10 @@
   window.addEventListener('blur', function () { held = []; });
 
   var touch = null;   // the pointer being followed: { id, x, y, t, dir }
-  function pointerDown(p, id) { if (!playing() || touch || zoom > 0.01) return; touch = { id: id, x: p.x, y: p.y, t: performance.now(), dir: null }; }
+  function pointerDown(p, id) { if (!playing() || touch || zoom > 0.01) return; if (anim && anim.legs[anim.i].fight) { advance(1e4); return; } touch = { id: id, x: p.x, y: p.y, t: performance.now(), dir: null }; }
+  function tileAt(p) { var c = Math.floor((p.x / 2 + (narrow ? cam : 0)) / T), r = Math.floor(p.y / 2 / T); return c < 0 || r < 0 || c >= P.cols || r >= P.rows ? -1 : r * P.cols + c; }
   function pointerMove(p, id) {
+    if (!touch && !zoom && !A.touch.isCoarse()) card(tileAt(p));
     if (!touch || touch.id !== id) return;
     var dx = p.x - touch.x, dy = p.y - touch.y, far = 24 * UI.scale();
     if (Math.max(Math.abs(dx), Math.abs(dy)) < far) return;
@@ -162,8 +195,21 @@
   }
   function pointerUp(p, id) {
     if (!touch || touch.id !== id) return;
-    var was = touch; touch = null; release('touch');
+    var was = touch; touch = null; release('touch'); if (was.card) { card(-1); return; }
     if (!was.dir && playing() && performance.now() - was.t < 400) tap(Math.floor((p.x / 2 + (narrow ? cam : 0)) / T), Math.floor(p.y / 2 / T));
+  }
+
+  // ------------------------------------------------------------ the foe card: hover, or press and hold on a phone
+  var shown = -1;
+  function card(i) {
+    if (i === shown) return; shown = i;
+    var ch = i < 0 ? '' : P.cells[i]; if (!cur || !(ch === 'B' || (ch >= '1' && ch <= '3')) || RU.has(P, s.mask, P.bit[i])) { UI.card(null); return; }
+    var f = RU.foeAt(P, s, ch), cost = RU.cost(P, s, ch), dmg = s.atk - f.def, hits = dmg > 0 ? Math.ceil(f.hp / dmg) : 0, back = Math.max(0, f.atk - s.def), times = hits - 1, note = [];
+    var sum = !hits ? 'Your attack of ' + s.atk + ' can\u2019t get past its defence of ' + f.def + '.' : !times ? 'One hit, and it never strikes back: free.' : hits + ' hits, ' + (back ? 'takes ' + back + ' back ' + (['', 'once', 'twice'][times] || (['', '', '', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][times] || times) + ' times') + ': ' + cost + '.' : 'and it can\u2019t hurt you: free.');
+    if (hits && cost >= s.hp) note.push('You have ' + s.hp + ', so it would kill you.');
+    if (f.gaze) note.push('Its stare costs ' + f.gaze + ' health for every step in its line.');
+    if (ch === 'B') { var b = P.boss, less = [b.wardAtk && 'attack by ' + b.wardAtk, b.wardDef && 'defence by ' + b.wardDef].filter(Boolean).join(' and '); note.push('Each ward you break lowers its ' + less + '.'); }
+    UI.card({ name: f.name, hp: f.hp, atk: f.atk, def: f.def, sum: sum, notes: note }, ((i % P.cols + 0.5) * T - (narrow ? cam : 0)) / (VIEW.cols * T), Math.floor(i / P.cols) / VIEW.rows, 1 / VIEW.rows);
   }
 
   // ------------------------------------------------------------ tap to travel
@@ -209,6 +255,7 @@
     var ms = dt * 1000;
     if (nudge && (nudge.t += ms) > 110) nudge = null;
     if (hurt > 0) hurt -= ms;
+    if (touch && !touch.dir && !touch.card && performance.now() - touch.t > 400) { var on = tileAt(touch); if (on >= 0) { card(on); touch.card = shown >= 0; } }
     if (leaving && !anim) { if ((leaving -= ms) <= 0) { leaving = 0; next(); } return; }
     if (A.ui.overlayVisible()) return;
     for (var guard = 0; guard < 8; guard++) { if (anim) ms = advance(ms); if (anim || ms < 0 || s.done || !decide()) break; }
@@ -232,7 +279,7 @@
 
   // ------------------------------------------------------------ boot
   A.init({ game: 'warrior', title: 'Warrior Legends', width: VIEW.cols * T * 2, height: VIEW.rows * T * 2, onRestart: restart, onPauseChange: function () { held = []; touch = null; zoomTo = 0; } });
-  A.input.capture(Object.keys(KEYS)); A.input.onPointerDown(pointerDown); A.input.onPointerMove(pointerMove); A.input.onPointerUp(pointerUp);
+  A.input.capture(Object.keys(KEYS)); document.getElementById('gameCanvas').addEventListener('pointerleave', function () { card(-1); }); A.input.onPointerDown(pointerDown); A.input.onPointerMove(pointerMove); A.input.onPointerUp(pointerUp);
   var buttons = [
     { id: 'undo', label: 'Undo', key: 'Z', onClick: undo },
     { id: 'restart', label: 'Restart', key: 'R', onClick: function () { A.restart(); } }
@@ -248,7 +295,7 @@
   // For testing from the console: WarriorLegends.goto('2.4'), .play('RRUL'), .debug()
   function debug() {
     return { room: cur.id, c: s.at % P.cols, r: Math.floor(s.at / P.cols), hp: s.hp, atk: s.atk, def: s.def, k: s.k, m: s.m, steps: s.steps, wards: s.wards, flip: s.flip, mask: s.mask, done: s.done,
-      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam, frameMs: slow.last, low: slow.low };
+      relic: P.relicBit >= 0 && RU.has(P, s.mask, P.relicBit), dirs: dirs, history: hist.length, busy: !!anim, face: face, cam: cam, frameMs: slow.last, low: slow.low, prices: view.tags };
   }
   window.WarriorLegends = {
     debug: debug,

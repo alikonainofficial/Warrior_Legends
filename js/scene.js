@@ -3,6 +3,7 @@
  * own canvas, light that stands still is cached until the room changes, and only the rest is drawn every frame.
  * View.draw(ctx, ms) paints a 480x352 buffer. It shows a state; it never decides rules. Defines the global SCENE.
  *   view.s     the state to show            view.hero  { x, y, face, walk, swing, pose, relic, cape, gear }, or nothing: stand at s.at
+ *   view.duel  { i, x, y, hit, white } moves the foe on tile i while it fights; view.pulse(i) shakes a price that was refused
  *   view.happen(event)  play the effect of a RULES event        view.low / view.calm  fewer effects / reduced motion
  */
 (function (root) {
@@ -202,11 +203,12 @@ function torch(g, x, y, f, look, kind) {                         // a lamp for e
   g.fillStyle = '#c8341a'; g.fillRect(x - 4, y - 3, 8, 6); g.fillStyle = l; g.fillRect(x - 3, y - 5, 6, 8); g.fillRect(x - 2, y - 8 - up, 4, 5); g.fillRect(x - 1 + (f > 0 ? 1 : -1), y - 10 - up, 1, 3); g.fillStyle = '#ffd98a'; g.fillRect(x - 2, y - 4, 4, 6); g.fillStyle = '#fff6d0'; g.fillRect(x - 1, y - 2, 2, 4);
   if (kind === 'forge') { g.fillStyle = '#1b1016'; g.fillRect(x - 4, y - 1, 1, 4); g.fillRect(x, y, 1, 3); g.fillRect(x + 3, y - 1, 1, 4); }
 }
-function digit(g, str, x, y, col) {   // 3x5 pixel digits with outline
-  var G = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7], 6: [7, 4, 7, 5, 7], 7: [7, 1, 1, 2, 2], 8: [7, 5, 7, 5, 7], 9: [7, 5, 7, 1, 7], '!': [2, 2, 2, 0, 2] }, w = str.length * 4 + 7;
-  x = Math.round(x - w / 2); g.fillStyle = '#0b0a14'; g.fillRect(x - 2, y - 2, w + 3, 9); g.fillStyle = col; str.split('').forEach(function (c, i) { G[c].forEach(function (b, r) { for (var k = 0; k < 3; k++) if (b >> (2 - k) & 1) g.fillRect(x + i * 4 + k, y + r, 1, 1); }); });
-  var hx = x + str.length * 4 + 1; g.fillStyle = '#f2545b'; g.fillRect(hx, y, 2, 3); g.fillRect(hx + 3, y, 2, 3); g.fillRect(hx, y + 1, 5, 2); g.fillRect(hx + 1, y + 3, 3, 1); g.fillRect(hx + 2, y + 4, 1, 1);
-}
+// Numbers in the picture: 5x7 pixel figures. A heart means health it will cost; a skull, that it would kill; a shield, that no blow gets through.
+var FIG = { 0: [14, 17, 17, 17, 17, 17, 14], 1: [4, 12, 4, 4, 4, 4, 14], 2: [14, 17, 1, 2, 4, 8, 31], 3: [14, 17, 1, 6, 1, 17, 14], 4: [2, 6, 10, 18, 31, 2, 2], 5: [31, 16, 30, 1, 1, 17, 14], 6: [6, 8, 16, 30, 17, 17, 14], 7: [31, 1, 2, 4, 4, 8, 8], 8: [14, 17, 17, 14, 17, 17, 14], 9: [14, 17, 17, 15, 1, 2, 12], '-': [0, 0, 0, 14, 0, 0, 0], '+': [0, 4, 4, 31, 4, 4, 0] };
+var MARK = { heart: [['#f2545b', [54, 127, 127, 127, 62, 28, 8]], ['#ffb0a8', [32, 64, 0, 0, 0, 0, 0]]], skull: [['#fff2e0', [62, 127, 127, 127, 62, 62, 42]], ['#5a0f1c', [0, 0, 54, 54, 8, 0, 0]]], shield: [['#aebccd', [127, 127, 127, 127, 62, 28, 8]], ['#465069', [0, 62, 62, 62, 28, 8, 0]]] };
+function bits(g, rows, wide, x, y) { rows.forEach(function (b, r) { for (var k = 0; k < wide; k++) if (b >> (wide - 1 - k) & 1) g.fillRect(x + k, y + r, 1, 1); }); }
+function figures(g, str, x, y, col) { g.fillStyle = col; str.split('').forEach(function (c, i) { bits(g, FIG[c], 5, x + i * 6, y); }); }
+function tag(str, mark, col, bg) { var w = (str ? str.length * 6 + 1 : 0) + 7, c = cv(w + 4, 11), g = c.getContext('2d'); g.fillStyle = bg || '#0b0a14'; g.fillRect(1, 0, w + 2, 11); g.fillRect(0, 1, w + 4, 9); figures(g, str, 2, 2, col); MARK[mark].forEach(function (m) { g.fillStyle = m[0]; bits(g, m[1], 7, w - 5, 2); }); return c; }
 
 // ---------------------------------------------------------------- light: each colour of pool is painted once, then stamped
 var POOLS = {};
@@ -230,7 +232,7 @@ var TINT = { k: ['#fff0b0', '#f0c25e', '#c98a35'], m: ['#f0fdff', '#a5daf2', '#5
 var GLOW = { k: [255, 220, 140], m: [140, 210, 255], h: [255, 110, 110], a: [255, 220, 140], d: [255, 220, 140], R: [210, 130, 255] };
 function View(worldIx, room, world) {
   var P = this.P = RU.parse(room, world), kind = this.kind = world.id, look = this.look = LOOK[kind], seed = this.seed = room.id.charCodeAt(1) * 31 + room.id.charCodeAt(3), W = P.cols * T, H = P.rows * T;
-  this.s = RU.initial(P); this.hero = null; this.low = false; this.calm = false; this.cache = {}; this.parts = []; this.acts = {}; this.now = 0;
+  this.s = RU.initial(P); this.hero = null; this.low = false; this.calm = false; this.cache = {}; this.parts = []; this.acts = {}; this.floats = []; this.beams = []; this.duel = null; this.shook = null; this.now = 0;
   var lamps = this.lamps = []; for (var r = 0; r < P.rows - 1; r++) for (var c = 1; c < P.cols - 1; c++) if (P.cells[r * P.cols + c] === '#' && !solid(P.cells[(r + 1) * P.cols + c]) && !/[DMB123]/.test(P.cells[(r + 1) * P.cols + c]) && (c * 3 + r * 5 + seed) % 7 === 0) lamps.push([c * T + 16, r * T + 19]);
   this.baked = bake(P, look, seed, kind, lamps); this.base = this.baked.base;
   this.liquid = cv(W, H); this.still = cv(W, H); this.bloom = cv(W, H); this.light = cv(W, H); this.tint = cv(W, H); this.key = null; this.beat = -1;
@@ -277,7 +279,9 @@ View.prototype.happen = function (e) {
   if (e.t === 'step') { var wet = kind === 'deep'; if (!this.calm) this.spark(2, e.x + 16, e.y + 27, { c: wet ? ['rgba(150,220,225,.55)'] : kind === 'forge' ? ['rgba(120,96,96,.6)'] : ['rgba(130,122,160,.55)'], sp: 14, up: 7, g: 30, life: .3, spread: 9 }); }
   if (e.t === 'sweep') this.spark(3, e.x + 16, e.y + 24, { c: ['#a5daf2', '#5cc8d2', '#f0fdff'], sp: 34, up: 24, g: 130, life: .35, spread: 14 });
   if (e.t === 'crumble') { this.spark(9, X, Y, { c: ['#3a2a30', '#5c454a', '#30222a'], sp: 34, up: 30, g: 190, life: .45, size: 3, spread: 22 }); this.spark(8, X, Y, { c: ['#ffe27a', '#ff8a1e', '#ff5a1a'], sp: 30, up: 34, g: 60, life: .6, spread: 20 }); }
-  if (e.t === 'fight') { this.spark(16, X, Y - 2, { c: ['#ffffff', '#ffe27a', '#ff8a1e'], sp: 110, g: 60, life: .35 }); this.spark(8, X, Y, { c: ['#e4dac2', '#b8a99c', '#7a6c74'], sp: 60, up: 30, g: 220, life: .5, size: 2 }); }
+  if (e.t === 'fight') { this.spark(14, X, Y - 2, { c: ['#ffffff', '#ffe27a', '#ff8a1e'], sp: 120, g: 60, life: .35 }); this.shatter(e.foe, X, Y, e.dir); }
+  if (e.t === 'strike') this.spark(e.back ? 4 : 7, X + (e.dx || 0), Y - 4 + (e.dy || 0), { c: e.back ? ['#ffb0a8', '#f2545b'] : ['#ffffff', '#ffe27a', '#ff8a1e'], sp: 90, g: 80, life: .28 });
+  if (e.t === 'gaze') { this.watchers(i).forEach(function (j) { me.beams.push({ a: j, b: i, t: me.now }); }); this.float('-' + e.cost, X, Y - 34); }
   if (e.t === 'exit') this.spark(26, X, Y - 6, { c: ['#fff6c4', '#ffd86e', '#ffffff'], sp: 60, up: 20, life: .8 });
   if (e.t === 'take' && TINT[e.ch]) this.spark(e.ch === 'R' ? 26 : 10, X, Y - 4, { c: TINT[e.ch], sp: e.ch === 'R' ? 80 : 50, life: e.ch === 'R' ? .8 : .4 });
   if (e.t === 'take' && (e.ch === 'D' || e.ch === 'M')) this.spark(10, X, Y + 6, { c: [e.ch === 'M' ? '#a5daf2' : '#f0c25e', '#9a6a42', '#8a86a0'], sp: 40, up: 10, g: 120, life: .4, spread: 16 });
@@ -285,17 +289,27 @@ View.prototype.happen = function (e) {
   if (e.t === 'take' && e.ch === 'b') P.objs.forEach(function (o) { if (o.ch === 'c' && RU.has(P, me.s.mask, o.bit)) me.spark(5, o.i % P.cols * T + 16, Math.floor(o.i / P.cols) * T + 16, { c: ['#5c454a', '#ffc24a', '#fff0b0'], sp: 30, up: 14, life: .5, spread: 24 }); });
   if (e.t === 'lever') this.flows.forEach(function (f) { me.spark(1, f[0] + 16, f[1] + 16, { c: ['#f0fdff', '#5cc8d2'], sp: 40, up: 14, g: 110, life: .4, spread: 22 }); });
 };
+View.prototype.float = function (str, x, y, col) { this.floats.push({ s: str, x: x, y: y, c: col || '#ffb3a8', t: this.now }); };
+View.prototype.pulse = function (i) { this.shook = { i: i, t: this.now }; };
+// Which living watchers see tile i? Ask the rules: take one away and see whether the harm drops.
+View.prototype.watchers = function (i) { var P = this.P, s = this.s, all = RU.gaze(P, s, i); return !all ? [] : P.objs.filter(function (o) { return o.ch >= '1' && o.ch <= '3' && !RU.has(P, s.mask, o.bit) && RU.gaze(P, { mask: s.mask + P.pow[o.bit] }, i) < all; }).map(function (o) { return o.i; }); };
+// A foe comes apart in pieces of its own picture.
+View.prototype.shatter = function (ch, x, y, dir) {
+  var im = ch === 'B' ? A.bosses[this.kind]({ t: 0 }) : A.foes[this.kind][+ch - 1]({ t: 0 }), z = ch === 'B' ? 12 : 8, d = dir ? RU.DIRS[dir] : [0, 0], ox = x - im.width / 2, oy = ch === 'B' ? y - 78 : y - 29, px = im.getContext('2d').getImageData(0, 0, im.width, im.height).data;
+  for (var b = 0; b < im.height; b += z) for (var a = 0; a < im.width; a += z) { var n = 0; for (var q = 0; q < z; q += 2) for (var p = 0; p < z; p += 2) if (px[((b + q) * im.width + a + p) * 4 + 3]) n++; if (n < 5 || (this.low && (a + b) / z % 2)) continue;
+    var ux = (a + z / 2 - im.width / 2) / im.width, uy = (b + z / 2) / im.height; this.parts.push({ img: im, sx: a, sy: b, size: z, x: ox + a, y: oy + b, vx: ux * 210 + d[0] * 70 + (Math.random() - .5) * 60, vy: -70 - (1 - uy) * 110 + d[1] * 50 + (Math.random() - .5) * 50, g: 520, age: 0, life: .45 + Math.random() * .25, floor: oy + im.height - z * .6 }); }
+};
 View.prototype.act = function (i, ch) { var t = this.acts[i]; if (t === undefined) return 1; var k = (this.now - t) / LASTS[ch]; if (k >= 1 || k < 0) { delete this.acts[i]; return 1; } return k; };
 
 // ---------------------------------------------------------------- one frame
 View.prototype.draw = function (g, ms) {
-  var P = this.P, s = this.s, look = this.look, kind = this.kind, me = this, W = P.cols * T, H = P.rows * T, things = [], dt = clamp((ms - this.now) / 1000, 0, .05), still = this.calm;
+  var P = this.P, s = this.s, look = this.look, kind = this.kind, me = this, W = P.cols * T, H = P.rows * T, things = [], dt = clamp((ms - this.now) / 1000, 0, .05), still = this.calm, glows = [];
   this.now = ms; if (this.key !== s.mask + '|' + s.flip) this.refresh();
   g.imageSmoothingEnabled = false; g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.drawImage(this.base, 0, 0);
   var bk = this.baked.back; if (bk.length === 1) g.drawImage(bk[0], 0, 0); else { var ph = still ? 0 : ms / (kind === 'deep' ? 2600 : 900) % bk.length, a0 = ph | 0; g.drawImage(bk[a0], 0, 0); if (ph - a0 > .03) { g.globalAlpha = ph - a0; g.drawImage(bk[(a0 + 1) % bk.length], 0, 0); g.globalAlpha = 1; } }
   if (this.pour.length || this.flows.length) { var beat = Math.floor(ms / 83); if (beat !== this.beat) { var q = this.liquid.getContext('2d'); if (this.beat < 0) q.clearRect(0, 0, W, H); this.beat = beat; pour(q, P, look, ms, kind, this.pour, this.wet); this.flows.forEach(function (f) { current(q, f[0], f[1], f[2], ms, look); }); } g.drawImage(this.liquid, 0, 0); }
   this.crusts.forEach(function (i) { g.drawImage(me.spr('c' + i, function () { return crust(i); }), i % P.cols * T, Math.floor(i / P.cols) * T); });
-  if (this.watched) { g.globalAlpha = still ? .2 : .2 + .06 * Math.sin(ms / 300); g.drawImage(this.tint, 0, 0); g.globalAlpha = 1; }
+  if (this.watched) { g.globalAlpha = still ? .27 : .27 + .06 * Math.sin(ms / 300); g.drawImage(this.tint, 0, 0); g.globalAlpha = 1; }
   if (!still) this.baked.drips.forEach(function (d) { var t = (ms + d.off) % d.every, f = t / 420; if (f < 1) { g.fillStyle = '#a5daf2'; g.fillRect(d.x, Math.round(d.y0 + (d.y1 - d.y0) * f * f), 1, 2); } else if (t < 1100) { var k = (t - 420) / 680; g.strokeStyle = 'rgba(165,218,242,' + (.6 * (1 - k)).toFixed(2) + ')'; g.lineWidth = 1; g.beginPath(); g.ellipse(d.x + .5, d.y1 + .5, 1 + k * 8, .6 + k * 3.6, 0, 0, TAU); g.stroke(); } });
 
   var h = this.hero || {}, hx = h.x === undefined ? s.at % P.cols * T : Math.round(h.x), hy = h.y === undefined ? Math.floor(s.at / P.cols) * T : Math.round(h.y), idle = Math.floor(ms / 160) % 4, behind = Math.round(hy / T - 1) * P.cols + Math.round(hx / T), over = Math.round(hy / T) * P.cols + Math.round(hx / T);
@@ -315,14 +329,20 @@ View.prototype.draw = function (g, ms) {
     else if (ch === 'b') { var sw = o.gone && k < 1 && !still ? Math.round(Math.sin(k * 22) * (1 - k) * 3) : 0, used = o.gone && k >= 1; things.push([Y + 26, me.spr('b' + sw + used, function () { return bell(sw / 3, used); }), X - 2, Y - 9 - (o.i === over ? 27 : 0)]); }
     else if (ch === 'w') things.push([Y + 24, me.spr('w' + o.gone + (o.gone ? 0 : idle), function () { return ward(kind, o.gone, idle / 4); }), X, Y - 9]);
     else if (ch === 'B') { if (!o.gone) things.push([Y + 40, me.spr('B' + idle, function () { return A.bosses[kind]({ t: idle / 4 }); }), X - 32, Y - 62, 2]); }
-    else if (!o.gone) things.push([Y + 28, me.spr(ch + idle, function () { return A.foes[kind][+ch - 1]({ t: idle / 4 }); }), X - 4, Y - 13, 1]);
+    else if (!o.gone) {
+      var du = me.duel && me.duel.i === o.i ? me.duel : null, ex = hx - X, ey = hy - Y, turn = Math.abs(ex) > 8 && Math.abs(ex) + Math.abs(ey) <= 3 * T, left = ex < 0, hit = !!(du && du.hit), fk = ch + (hit ? 'h' : idle) + (turn || hit ? (left ? 'l' : 'r') : '');      // it turns to face him when he is near
+      var fim = me.spr(fk, function () { var c = A.foes[kind][+ch - 1]({ t: hit ? 0 : idle / 4, turn: turn || hit, hit: hit }); return left && (turn || hit) ? flip(c) : c; }), fxx = X + 16 - fim.width / 2 + (du ? du.x : 0), fy2 = Y - 13 + (du ? du.y : 0);
+      if (fim.glow) glows.push([fim.glow, fxx, fy2]);
+      things.push([Y + 28, du && du.white ? me.spr(fk + 'w', function () { return whiten(fim); }) : fim, fxx, fy2, fim.width > 40 ? 5 : 1]);
+    }
   });
   this.baked.flames.forEach(function (f) { var u = still ? 0 : Math.sin(ms / 100 + f[2] * 2) > 0 ? 1 : 0; var x = Math.round(f[0]); g.fillStyle = '#ff8a2c'; g.fillRect(x - 1, f[1] - 2, 3, 3); g.fillRect(x, f[1] - 4 - u, 1, 3); g.fillStyle = '#ffe9a0'; g.fillRect(x, f[1] - 2, 1, 2); });
   this.lamps.forEach(function (l, i) { torch(g, l[0], l[1], still ? 0 : Math.sin(ms / 90 + i) + Math.sin(ms / 57 + i * 3), look, kind); });
   var fr = heroFrame({ face: h.face || 'down', walk: h.walk, idle: still ? 0 : Math.floor(ms / 360) % 4, swing: h.swing, pose: h.pose, relic: h.relic, cape: h.cape, gear: h.gear }), fx = hx + 16 - (fr.flipped ? fr.width - A.HERO.x : A.HERO.x), fyy = hy + 28 - A.HERO.y;
   things.push([hy + 29, fr, fx, fyy, 3]);
+  this.parts.forEach(function (p) { if (!p.img) return; g.globalAlpha = Math.min(1, (1 - p.age / p.life) * 2.2); g.drawImage(p.img, p.sx, p.sy, p.size, p.size, Math.round(p.x), Math.round(p.y), p.size, p.size); }); g.globalAlpha = 1;     // the fallen lie behind the living
   things.sort(function (a, b) { return a[0] - b[0]; }).forEach(function (t) {
-    if (t[4]) { g.fillStyle = 'rgba(5,4,12,.42)'; g.beginPath(); if (t[4] === 3) g.ellipse(hx + 16, hy + 28, 13, 4, 0, 0, 7); else if (t[4] === 4) g.ellipse(t[2] + 16, t[3] + 27, 11, 4, 0, 0, 7); else g.ellipse(t[2] + t[1].width / 2, t[3] + t[1].height - (t[1].width === 24 ? -2 : 3), t[1].width * .3, 3.6, 0, 0, 7); g.fill(); }
+    if (t[4]) { g.fillStyle = 'rgba(5,4,12,.42)'; g.beginPath(); if (t[4] === 3) g.ellipse(hx + 16, hy + 28, 13, 4, 0, 0, 7); else if (t[4] === 5) g.ellipse(t[2] + t[1].width / 2, t[3] + 41, 13, 3.6, 0, 0, 7); else if (t[4] === 4) g.ellipse(t[2] + 16, t[3] + 27, 11, 4, 0, 0, 7); else g.ellipse(t[2] + t[1].width / 2, t[3] + t[1].height - (t[1].width === 24 ? -2 : 3), t[1].width * .3, 3.6, 0, 0, 7); g.fill(); }
     if (t[7] !== undefined) g.globalAlpha = t[7]; if (t[5]) g.drawImage(t[1], t[2], t[3], t[5], t[6]); else g.drawImage(t[1], t[2], t[3]); g.globalAlpha = 1;
   });
 
@@ -332,19 +352,30 @@ View.prototype.draw = function (g, ms) {
   pool(l, hx + 16, hy + 8, 118, look.hero, .85); if (h.swing > 1) pool(l, hx + 16, hy, 70, [255, 150, 60], .5);
   g.save(); g.globalCompositeOperation = 'multiply'; g.drawImage(this.light, 0, 0); g.globalCompositeOperation = 'lighter';
   if (!this.low) { g.drawImage(this.bloom, 0, 0); pool(g, hx + 16, hy + 8, 82, look.hero, .16); }
+  g.globalAlpha = .45; glows.forEach(function (q) { g.drawImage(q[0], q[1], q[2]); });
   if (fr.glow) { g.globalAlpha = .75; g.drawImage(fr.glow, fx, fyy); }        // his eyes and the core of his sword burn through the dark
   g.globalAlpha = 1; this.motes(g, ms, dt, W, H); g.restore();
 
   // prices over foes and bosses, drawn after the light so they are always readable
-  this.stand.forEach(function (o) { if (o.gone || !(o.ch === 'B' || (o.ch >= '1' && o.ch <= '3'))) return; var k = RU.cost(P, s, o.ch); digit(g, k === Infinity ? '!' : String(k), o.X + 16, o.ch === 'B' ? o.Y + 27 : o.Y - 21 < 1 ? o.Y + 24 : o.Y - 21, k === Infinity || k >= s.hp ? '#ff6b6b' : k > s.hp / 2 ? '#ffd166' : '#9df0b0'); });
+  this.tags = {}; this.stand.forEach(function (o) {
+    if (o.gone || !(o.ch === 'B' || (o.ch >= '1' && o.ch <= '3')) || (me.duel && me.duel.i === o.i)) return;
+    var k = RU.cost(P, s, o.ch), no = k === Infinity, dead = !no && k >= s.hp, str = no ? '' : String(k), im = me.spr('tag' + str + no + dead + (k > s.hp / 2), function () { return tag(str, no ? 'shield' : dead ? 'skull' : 'heart', dead ? '#ff8a80' : k > s.hp / 2 ? '#ffd166' : '#9df0b0', no || dead ? '#3a0c16' : 0); }), sh = 0;
+    if (me.shook && me.shook.i === o.i) { var u = (ms - me.shook.t) / 320; if (u < 1) sh = still ? 0 : Math.round(Math.sin(u * 20) * 3 * (1 - u)); else me.shook = null; }
+    me.tags[o.i] = no ? '!' : str; g.drawImage(im, Math.round(o.X + 16 - im.width / 2) + sh, o.ch === 'B' ? o.Y + 25 : o.Y - 24);
+  });
+  // a watcher's stare, and numbers flying off
+  this.beams = this.beams.filter(function (b) { var k = (ms - b.t) / 260; if (k >= 1) return false; var x0 = b.a % P.cols * T + 16, y0 = Math.floor(b.a / P.cols) * T + 6, x1 = b.b % P.cols * T + 16, y1 = Math.floor(b.b / P.cols) * T + 6, w = Math.max(1, Math.round((1 - k) * 5)); g.save(); g.globalCompositeOperation = 'lighter';
+    [[kind === 'forge' ? '#ff7a1e' : '#7cff5a', w + 2, .35], ['#ffffff', Math.max(1, w - 2), .8]].forEach(function (q) { g.fillStyle = q[0]; g.globalAlpha = q[2] * (1 - k); g.fillRect(Math.min(x0, x1) - (x0 === x1 ? q[1] / 2 : 0), Math.min(y0, y1) - (y0 === y1 ? q[1] / 2 : 0), x0 === x1 ? q[1] : Math.abs(x1 - x0), y0 === y1 ? q[1] : Math.abs(y1 - y0)); }); g.restore(); return true; });
+  this.floats = this.floats.filter(function (f) { var k = (ms - f.t) / 800; if (k >= 1) return false; var x = Math.round(f.x - f.s.length * 3), y = Math.max(2, Math.round(f.y - (1 - (1 - k) * (1 - k)) * 18)); g.globalAlpha = Math.min(1, (1 - k) * 2.5); [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (o) { figures(g, f.s, x + o[0], y + o[1], '#1a0710'); }); figures(g, f.s, x, y, f.c); g.globalAlpha = 1; return true; });
 };
+function whiten(c) { var o = cv(c.width, c.height), g = o.getContext('2d'); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); return o; }
 function glint(k) { var c = cv(9, 9), g = c.getContext('2d'), r = [1, 3, 4, 2][k] || 1; g.fillStyle = '#ffffff'; g.fillRect(4 - r, 4, r * 2 + 1, 1); g.fillRect(4, 4 - r, 1, r * 2 + 1); return c; }
 View.prototype.motes = function (g, ms, dt, W, H) {
   var kind = this.kind, me = this, P = this.P; if (!this.calm) for (var i = 0; i < (this.low ? 22 : 46); i++) { var t = ms / 1000 * (.3 + hash(i, 1, 9) * .5), x = (hash(i, 2, 9) * W + Math.sin(t + i) * 9 + W) % W, y = kind === 'crypt' ? (hash(i, 3, 9) * H + t * 5) % H : H - (hash(i, 3, 9) * H + t * (kind === 'forge' ? 26 : 9)) % H; g.fillStyle = kind === 'forge' ? 'rgba(255,150,60,.75)' : kind === 'deep' ? 'rgba(120,255,225,.4)' : 'rgba(200,190,255,.28)'; g.fillRect(x | 0, y | 0, 1 + (i % 9 === 0), 1 + (i % 9 === 0)); }
   if (!this.calm && Math.random() < dt * 9) P.exits.forEach(function (i) { var a = Math.random() * TAU, r = 24 + Math.random() * 10, x = i % P.cols * T + 16, y = Math.floor(i / P.cols) * T + 8; me.parts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, vx: -Math.cos(a) * r * 1.3, vy: -Math.sin(a) * r * 1.3, g: 0, age: 0, life: .7, size: 1, c: ['#fff0b0', '#ffd86e'] }); });     // the way out draws the dust in
   if (!this.calm && this.pour.length && Math.random() < dt * Math.min(5, this.pour.length * .4)) { i = this.pour[Math.random() * this.pour.length | 0]; this.spark(kind === 'forge' ? 3 : 1, i % P.cols * T + 6 + Math.random() * 20, Math.floor(i / P.cols) * T + 10 + Math.random() * 16, kind === 'forge' ? { c: ['#ffe27a', '#ff8a1e'], sp: 12, up: 34, g: 50, life: .7 } : { c: ['#a5daf2'], sp: 2, up: 9, life: .8 }); }
-  for (i = this.parts.length - 1; i >= 0; i--) { var p = this.parts[i]; p.age += dt; if (p.age >= p.life) { this.parts.splice(i, 1); continue; } p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
-  g.globalCompositeOperation = 'source-over'; this.parts.forEach(function (p) { var k = p.age / p.life; g.globalAlpha = Math.min(1, (1 - k) * 1.8, p.age * 12 + .3); g.fillStyle = p.c[Math.min(p.c.length - 1, k * p.c.length | 0)]; var z = p.size > 1 && k > .6 ? p.size - 1 : p.size; g.fillRect(Math.round(p.x), Math.round(p.y), z, z); }); g.globalAlpha = 1;
+  for (i = this.parts.length - 1; i >= 0; i--) { var p = this.parts[i]; p.age += dt; if (p.age >= p.life) { this.parts.splice(i, 1); continue; } p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.floor && p.y > p.floor) { p.y = p.floor; p.vy *= -.35; p.vx *= .6; } }
+  g.globalCompositeOperation = 'source-over'; this.parts.forEach(function (p) { var k = p.age / p.life; if (p.img) return; g.globalAlpha = Math.min(1, (1 - k) * 1.8, p.age * 12 + .3); g.fillStyle = p.c[Math.min(p.c.length - 1, k * p.c.length | 0)]; var z = p.size > 1 && k > .6 ? p.size - 1 : p.size; g.fillRect(Math.round(p.x), Math.round(p.y), z, z); }); g.globalAlpha = 1;
 };
-root.SCENE = { View: View, LOOK: LOOK, W: 480, H: 352 };
+root.SCENE = { tag: tag, View: View, LOOK: LOOK, W: 480, H: 352 };
 })(typeof window !== 'undefined' ? window : globalThis);

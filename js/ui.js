@@ -34,7 +34,7 @@
       if (b.onHold) holdable(x, b.onHold); else x.addEventListener('click', b.onClick);
       el.buttons[b.id] = x;
     });
-    el.say = make('div', 'wl-say', el.frame); el.live = make('div', 'wl-sr', el.stage); el.live.setAttribute('aria-live', 'polite');
+    el.say = make('div', 'wl-say', el.frame); el.card = make('div', 'wl-card', el.frame); el.live = make('div', 'wl-sr', el.stage); el.live.setAttribute('aria-live', 'polite');
     root.addEventListener('resize', layout); layout();
   }
 
@@ -73,8 +73,18 @@
     el.say.style.left = Math.max(half, Math.min(W - half, x * W)) + 'px'; el.say.style.top = Math.min(el.frame.clientHeight - el.say.offsetHeight - 2, y * el.frame.clientHeight) + 'px';
     el.say.classList.add('wl-on'); sayTimer = setTimeout(function () { el.say.classList.remove('wl-on'); }, 1700);
   }
+  // The foe card. f: { name, hp, atk, def, sum, notes }, or null to put it away. x, y: the foe's tile, h: a tile's height, all 0..1.
+  function card(f, x, y, h) {
+    el.card.classList.toggle('wl-on', !!f); if (!f) return;
+    el.card.textContent = ''; make('strong', '', el.card).textContent = f.name;
+    var row = make('div', 'wl-card-row', el.card); [['Health', f.hp], ['Attack', f.atk], ['Defence', f.def]].forEach(function (q) { var s = make('span', '', row); s.textContent = q[0] + ' '; make('b', '', s).textContent = q[1]; });
+    make('div', '', el.card).textContent = f.sum; f.notes.forEach(function (n) { make('div', 'wl-card-note', el.card).textContent = n; });
+    var W = el.frame.clientWidth, H = el.frame.clientHeight, half = el.card.offsetWidth / 2 + 4, top = (y + h * 1.15) * H;
+    if (top + el.card.offsetHeight > H) top = (y - h * 0.8) * H - el.card.offsetHeight;
+    el.card.style.left = Math.max(half, Math.min(W - half, x * W)) + 'px'; el.card.style.top = Math.max(2, top) + 'px';
+  }
   function hush() { clearTimeout(sayTimer); el.say.classList.remove('wl-on'); }
   function announce(text) { el.live.textContent = text; }
 
-  root.UI = { init: init, layout: layout, scale: scale, hud: hud, title: title, theme: theme, enable: enable, say: say, hush: hush, announce: announce };
+  root.UI = { init: init, layout: layout, scale: scale, hud: hud, title: title, theme: theme, enable: enable, say: say, card: card, hush: hush, announce: announce };
 })(window);

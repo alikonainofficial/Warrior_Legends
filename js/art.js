@@ -22,10 +22,10 @@ var BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 // ---- sprite builder: solid parts, lit from the top left, cut to a 5-step ramp, then outlined
 // Pixels drawn while `lit` is true also go to canvas.glow, which the scene adds after the light. `arc` paints a sword trail with no outline.
-function Sprite(w, h) { this.w = w; this.h = h; this.p = new Array(w * h); this.e = []; this.trail = []; this.lit = false; }
+function Sprite(w, h) { this.w = w; this.h = h; this.p = new Array(w * h); this.e = []; this.trail = []; this.lit = false; this.ox = 0; }
 Sprite.prototype = {
   put: function (x, y, rmp, lum) {
-    x |= 0; y |= 0; if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    x = (x | 0) + this.ox; y |= 0; if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
     var d = (BAYER[y & 3][x & 3] / 16 - 0.5) * 0.35;
     var i = Math.max(0, Math.min(4, Math.round(lum * 4 + d))); this.p[y * this.w + x] = rmp[i]; this.e[y * this.w + x] = this.lit;
   },
@@ -51,7 +51,7 @@ Sprite.prototype = {
       for (var k = 0; k + 1 < xs.length; k += 2) for (var x = Math.round(xs[k]); x < Math.round(xs[k + 1]); x++) { var u = xs[k + 1] - xs[k] || 1; this.put(x, y, rmp, l0 + (l1 - l0) * (y - a) / (b - a || 1) - 0.22 * ((x - xs[k]) / u - 0.4)); }
     } return this;
   },
-  dot: function (x, y, c, w, h) { for (var j = 0; j < (h || 1); j++) for (var i = 0; i < (w || 1); i++) { var n = (y + j | 0) * this.w + (x + i | 0); this.p[n] = typeof c === 'string' ? hex(c) : c; this.e[n] = this.lit; } return this; },
+  dot: function (x, y, c, w, h) { for (var j = 0; j < (h || 1); j++) for (var i = 0; i < (w || 1); i++) { var n = (y + j | 0) * this.w + (x + i | 0) + this.ox; this.p[n] = typeof c === 'string' ? hex(c) : c; this.e[n] = this.lit; } return this; },
   map: function (x, y, rows, f) {          // hand-placed pixels: f(char) gives [colour, lit]
     for (var r = 0; r < rows.length; r++) for (var k = 0; k < rows[r].length; k++) if (rows[r][k] !== '.') { var q = f(rows[r][k]), n = (y + r) * this.w + x + k; this.p[n] = q[0]; this.e[n] = !!q[1]; } return this;
   },
@@ -257,78 +257,87 @@ function dawnguard(a){a=a||{};var s=new Figure(),w=Math.sin((a.t||0)*6.283),y=-M
 var HEROES = { ember: emberKnight, shade: shade, dawn: dawnguard };
 function hero(a) { return HEROES[(a && a.look) || root.ART.look](a); }
 
-// ---- foes. a = { t: 0..1 idle phase }. 40x44, feet at y = 41
+// ---- foes. a = { t: 0..1 idle phase, turn: true when facing the hero (right; the scene mirrors it), hit: true for the attack }
+// Bodies are 40x44 with their feet at y = 41. An attack is drawn on 72x44 so that it can reach out to the right.
+function body(a) { var s = new Sprite(a && a.hit ? 72 : 40, 44); if (a && a.hit) s.ox = 16; return s; }
 function skeleton(a) {
-  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .8;
-  s.limb(17, 29, 1.7, 15.5, 38, 1.5, R.bone).limb(23, 29, 1.7, 24.5, 38, 1.5, R.bone).ball(14.6, 39.6, 3.2, 1.8, R.bone).ball(25.4, 39.6, 3.2, 1.8, R.bone);
-  s.ball(20, 29 + y, 5, 2.8, R.bone, -.1).limb(20, 18 + y, 1.4, 20, 29 + y, 1.4, R.bone, -.1);
-  for (var i = 0; i < 3; i++) s.limb(14.4 + i * .5, 20.4 + i * 2.9 + y, 1.1, 25.6 - i * .5, 20.4 + i * 2.9 + y, 1.1, R.bone, .02);
-  s.limb(14, 19 + y, 1.6, 9.6, 26 + y, 1.4, R.bone).limb(9.6, 26 + y, 1.4, 11, 31 + y, 1.4, R.bone).limb(26, 19 + y, 1.6, 30.5, 25 + y, 1.4, R.bone);
-  s.limb(31, 29 + y, 1.2, 33, 10 + y, 1.6, R.iron, .15).limb(28.6, 26.4 + y, 1.1, 34, 27 + y, 1.1, R.leather, .2);
-  s.ball(20, 11 + y, 7.2, 6.8, R.bone, .06).poly([[16, 15 + y], [24, 15 + y], [23, 19.5 + y], [17, 19.5 + y]], R.bone, .62, .4);
-  s.dot(15.5, 10 + y, '#160d1c', 3, 4).dot(21.5, 10 + y, '#160d1c', 3, 4).dot(16.4, 11.4 + y, '#ff6a4a', 1, 2).dot(22.4, 11.4 + y, '#ff6a4a', 1, 2).dot(19, 14 + y, '#3a2c3c', 2, 1);
-  s.dot(18, 17 + y, '#40364a', 1, 2).dot(20, 17 + y, '#40364a', 1, 2).dot(22, 17 + y, '#40364a', 1, 2);
+  a = a || {}; var s = body(a), y = Math.sin((a.t || 0) * 6.283) * .8, v = a.turn ? 1.6 : 0, k = a.hit;
+  s.limb(17, 29, 1.7, k ? 12 : 15.5, 38, 1.5, R.bone).limb(23, 29, 1.7, k ? 28 : 24.5, 38, 1.5, R.bone).ball(k ? 11.6 : 14.6, 39.6, 3.2, 1.8, R.bone).ball(k ? 29 : 25.4, 39.6, 3.2, 1.8, R.bone);
+  s.ball(20, 29 + y, 5, 2.8, R.bone, -.1).limb(20 + v * .6, 18 + y, 1.4, 20, 29 + y, 1.4, R.bone, -.1);
+  for (var i = 0; i < 3; i++) s.limb(14.4 + i * .5 + v * .5, 20.4 + i * 2.9 + y, 1.1, 25.6 - i * .5 + v * .5, 20.4 + i * 2.9 + y, 1.1, R.bone, .02);
+  s.limb(14, 19 + y, 1.6, 9.6, k ? 23 : 26 + y, 1.4, R.bone).limb(9.6, k ? 23 : 26 + y, 1.4, k ? 6 : 11, k ? 18 : 31 + y, 1.4, R.bone);
+  if (k) s.limb(26, 19, 1.6, 33, 21, 1.4, R.bone).limb(36, 21, 1.2, 50, 17, 1.7, R.iron, .3).limb(35.5, 18, 1.1, 37, 24.6, 1.1, R.leather, .2);
+  else s.limb(26, 19 + y, 1.6, 30.5, 25 + y, 1.4, R.bone).limb(31, 29 + y, 1.2, 33, 10 + y, 1.6, R.iron, .15).limb(28.6, 26.4 + y, 1.1, 34, 27 + y, 1.1, R.leather, .2);
+  v *= 1.2; s.ball(20 + v * .6, 11 + y, 7.2, 6.8, R.bone, .06).poly([[16 + v, 15 + y], [24 + v, 15 + y], [23 + v, (k ? 21 : 19.5) + y], [17 + v, (k ? 21 : 19.5) + y]], R.bone, .62, .4);
+  v = Math.round(v); s.dot(15.5 + v, 10 + y, '#160d1c', 3, 4).dot(21.5 + v, 10 + y, '#160d1c', 3, 4); s.lit = true; s.dot(16.4 + v, 11.4 + y, '#ff6a4a', k ? 2 : 1, 2).dot(22.4 + v, 11.4 + y, '#ff6a4a', k ? 2 : 1, 2); s.lit = false; s.dot(19 + v, 14 + y, '#3a2c3c', 2, 1);
+  s.dot(18 + v, 17 + y, '#40364a', 1, k ? 3 : 2).dot(20 + v, 17 + y, '#40364a', 1, k ? 3 : 2).dot(22 + v, 17 + y, '#40364a', 1, k ? 3 : 2);
   return s.render();
 }
 function knight(a) {
-  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .6;
-  s.poly([[9, 17 + y], [31, 17 + y], [33, 38], [20, 40], [7, 38]], R.violet, .4, .08);
-  s.limb(15, 30, 3.6, 14, 38, 3.2, R.iron).limb(25, 30, 3.6, 26, 38, 3.2, R.iron).ball(13.4, 39.4, 4.4, 2.3, R.iron, .1).ball(26.6, 39.4, 4.4, 2.3, R.iron, .1);
-  s.ball(20, 25 + y, 9.4, 8.6, R.iron, .08).poly([[17, 19 + y], [23, 19 + y], [22, 33 + y], [18, 33 + y]], R.bone, .6, .3);
+  a = a || {}; var s = body(a), y = Math.sin((a.t || 0) * 6.283) * .6, v = a.turn ? 1.6 : 0, k = a.hit, f = k ? 3 : 0;
+  s.poly([[9 - f, 17 + y], [31, 17 + y], [33, 38], [20, 40], [7 - f, 38]], R.violet, .4, .08);
+  s.limb(15, 30, 3.6, 14 - f, 38, 3.2, R.iron).limb(25, 30, 3.6, 26 + f, 38, 3.2, R.iron).ball(13.4 - f, 39.4, 4.4, 2.3, R.iron, .1).ball(26.6 + f, 39.4, 4.4, 2.3, R.iron, .1);
+  s.ball(20, 25 + y, 9.4, 8.6, R.iron, .08).poly([[17 + v, 19 + y], [23 + v, 19 + y], [22 + v, 33 + y], [18 + v, 33 + y]], R.bone, .6, .3);
+  if (k) s.limb(29, 19, 3, 35, 22, 2.8, R.iron, .1).limb(28, 27, 1.4, 46, 15, 1.4, R.leather, .1).poly([[41, 9], [49, 7], [54, 14], [52, 23], [46, 20], [46, 14]], R.steel, 1.05, .45);
   s.ball(10.4, 18.4 + y, 5.2, 4.4, R.iron, .16).ball(29.6, 18.4 + y, 5.2, 4.4, R.iron, .16).limb(8, 15 + y, 1.4, 5.5, 10.5 + y, .7, R.bone).limb(32, 15 + y, 1.4, 34.5, 10.5 + y, .7, R.bone);
   s.poly([[3, 21 + y], [14, 21 + y], [14, 31 + y], [8.5, 37 + y], [3, 31 + y]], R.iron, .75, .35).poly([[5, 23 + y], [12, 23 + y], [12, 30 + y], [8.5, 34 + y], [5, 30 + y]], R.violet, .7, .35).poly([[8.5, 24.5 + y], [11, 27.5 + y], [8.5, 31 + y], [6, 27.5 + y]], R.bone, 1, .6);
-  s.limb(32, 32 + y, 1.4, 34, 4 + y, 1.4, R.leather, .1).poly([[31, 4 + y], [38, 2 + y], [39, 9 + y], [36, 13 + y], [32, 11 + y]], R.steel, .9, .4);
-  s.ball(20, 11 + y, 7.4, 7.6, R.iron, .18).poly([[14, 10 + y], [26, 10 + y], [26, 13 + y], [14, 13 + y]], R.iron, .02, 0).dot(16, 11 + y, '#8de0ff', 2, 1).dot(22, 11 + y, '#8de0ff', 2, 1).poly([[19, 2 + y], [21, 2 + y], [21, 9 + y], [19, 9 + y]], R.bone, .9, .5);
+  if (!k) s.limb(32, 32 + y, 1.4, 34, 4 + y, 1.4, R.leather, .1).poly([[31, 4 + y], [38, 2 + y], [39, 9 + y], [36, 13 + y], [32, 11 + y]], R.steel, .9, .4);
+  s.ball(20 + v * .6, 11 + y, 7.4, 7.6, R.iron, .18).poly([[14 + v, 10 + y], [26 + v, 10 + y], [26 + v, 13 + y], [14 + v, 13 + y]], R.iron, .02, 0); s.lit = true; s.dot(16 + Math.round(v * 1.4), 11 + y, k ? '#d8f8ff' : '#8de0ff', 2, k ? 2 : 1).dot(22 + Math.round(v * 1.4), 11 + y, k ? '#d8f8ff' : '#8de0ff', 2, k ? 2 : 1); s.lit = false; s.poly([[19 + v, 2 + y], [21 + v, 2 + y], [21 + v, 9 + y], [19 + v, 9 + y]], R.bone, .9, .5);
   return s.render();
 }
 function wraith(a) {
-  var s = new Sprite(40, 44), t = ((a && a.t) || 0) * 6.283, y = Math.sin(t) * 2 - 2;
-  s.poly([[10, 16 + y], [30, 16 + y], [32, 30 + y], [29 + Math.sin(t) * 2, 38 + y], [25, 33 + y], [20 + Math.cos(t) * 2, 41 + y], [15, 33 + y], [10 + Math.sin(t + 1) * 2, 38 + y], [8, 29 + y]], R.ghost, .62, .05);
-  s.ball(20, 14 + y, 10, 10.6, R.ghost, .0).ball(20, 16 + y, 6.4, 6.6, R.ghost, -.5).dot(16, 14 + y, '#f4ffff', 3, 3).dot(22, 14 + y, '#f4ffff', 3, 3);
-  s.limb(11, 21 + y, 2.4, 5, 27 + y + Math.sin(t), 1.6, R.ghost, .1).limb(29, 21 + y, 2.4, 35, 27 + y - Math.sin(t), 1.6, R.ghost, .1);
+  a = a || {}; var s = body(a), t = (a.t || 0) * 6.283, k = a.hit, y = k ? -2 : Math.sin(t) * 2 - 2, v = a.turn ? 2 : 0, f = k ? 5 : 0;
+  s.poly([[10, 16 + y], [30, 16 + y], [32 - f * .4, 30 + y], [29 - f * 1.4 + Math.sin(t) * 2, 38 + y], [25 - f, 33 + y], [20 - f * 1.8 + Math.cos(t) * 2, 41 + y], [15 - f, 33 + y], [10 - f * 1.6 + Math.sin(t + 1) * 2, 38 + y], [8 - f * .6, 29 + y]], R.ghost, .62, .05);
+  s.ball(20 + v * .5, 14 + y, 10, 10.6, R.ghost, 0).ball(20 + v, 16 + y, 6.4, 6.6, R.ghost, -.5); s.lit = true; s.dot(16 + v, (k ? 13 : 14) + y, '#f4ffff', 3, k ? 4 : 3).dot(22 + v, (k ? 13 : 14) + y, '#f4ffff', 3, k ? 4 : 3); s.lit = false; if (k) s.ball(20.5 + v, 20.4 + y, 2.4, 2.4, R.ghost, -.9);
+  if (k) { s.limb(11, 21 + y, 2.4, 24, 27 + y, 2, R.ghost, .1).limb(24, 27 + y, 2, 38, 24 + y, 1.4, R.ghost, .16).limb(29, 20 + y, 2.6, 44, 18 + y, 1.8, R.ghost, .1); [[44, 18, 51, 14], [44, 18, 52, 18], [44, 18, 50, 22], [38, 24, 45, 25], [38, 24, 44, 28]].forEach(function (q) { s.limb(q[0], q[1] + y, 1.1, q[2], q[3] + y, .6, R.ghost, .4); }); }
+  else s.limb(11, 21 + y, 2.4, 5, 27 + y + Math.sin(t), 1.6, R.ghost, .1).limb(29, 21 + y, 2.4, 35, 27 + y - Math.sin(t), 1.6, R.ghost, .1);
   return s.render('#13224a');
 }
 function crab(a) {
-  var s = new Sprite(40, 44), w = Math.sin(((a && a.t) || 0) * 6.283);
+  a = a || {}; var s = body(a), w = Math.sin((a.t || 0) * 6.283), v = a.turn ? 1.4 : 0, k = a.hit;
   for (var i = 0; i < 3; i++) { s.limb(11, 32 + i, 1.7, 5 - i + w * (i - 1), 37 + i, 1.1, R.crab).limb(29, 32 + i, 1.7, 35 + i - w * (i - 1), 37 + i, 1.1, R.crab); }
   s.ball(20, 29, 13, 9.4, R.crab, .02).ball(20, 25, 9.6, 4.6, R.moss, .04).ball(14, 25, 2.4, 2, R.bone).ball(26, 26, 2, 1.6, R.bone);
   s.limb(9, 27, 2.4, 6, 20 + w, 2.2, R.crab).ball(6.4, 15.6 + w, 5, 5.4, R.crab, .08).poly([[5, 8 + w], [8, 8 + w], [7, 16 + w]], R.crab, 0, 0);
-  s.limb(31, 27, 2.4, 34, 20 - w, 2.2, R.crab).ball(33.4, 15.6 - w, 5, 5.4, R.crab, .08).poly([[32, 8 - w], [35, 8 - w], [33, 16 - w]], R.crab, 0, 0);
-  s.limb(16, 23, 1.2, 15.5, 17, 1.2, R.crab).limb(24, 23, 1.2, 24.5, 17, 1.2, R.crab).ball(15.5, 16, 2.6, 2.6, R.bone, .15).ball(24.5, 16, 2.6, 2.6, R.bone, .15).dot(15, 16, '#120a18', 2, 2).dot(24, 16, '#120a18', 2, 2).dot(16, 33, '#3a1430', 8, 1);
+  if (k) s.limb(31, 27, 2.6, 40, 24, 2.4, R.crab).ball(45, 22, 6.2, 5.6, R.crab, .1).poly([[45, 21.4], [53, 17], [53, 24]], R.crab, 0, 0).limb(45, 17, 1.8, 51.6, 17.4, .8, R.crab, .25).limb(45, 27, 1.8, 51, 25.4, .8, R.crab, .05);
+  else s.limb(31, 27, 2.4, 34, 20 - w, 2.2, R.crab).ball(33.4, 15.6 - w, 5, 5.4, R.crab, .08).poly([[32, 8 - w], [35, 8 - w], [33, 16 - w]], R.crab, 0, 0);
+  var ex = v * 1.4; s.limb(16, 23, 1.2, 15.5 + ex, 17, 1.2, R.crab).limb(24, 23, 1.2, 24.5 + ex, 17, 1.2, R.crab).ball(15.5 + ex, 16, 2.6, 2.6, R.bone, .15).ball(24.5 + ex, 16, 2.6, 2.6, R.bone, .15).dot(15 + Math.round(ex * 1.5), 16, '#120a18', 2, 2).dot(24 + Math.round(ex * 1.5), 16, '#120a18', 2, 2).dot(16 + v, 33, '#3a1430', 8, k ? 2 : 1);
   return s.render();
 }
 function guard(a) {
-  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .7;
-  s.limb(15, 30, 3.6, 14, 38, 3.4, R.teal, -.1).limb(25, 30, 3.6, 26, 38, 3.4, R.teal, -.1).ball(13.4, 39.4, 4.4, 2.3, R.brass, -.1).ball(26.6, 39.4, 4.4, 2.3, R.brass, -.1);
-  s.ball(20, 25 + y, 10.4, 9.4, R.teal, -.06).ball(20, 27 + y, 5, 5, R.brass, -.05).ball(20, 27 + y, 3, 3, R.ghost, .15);
-  s.limb(10, 20 + y, 3.6, 6, 29 + y, 3, R.teal).limb(30, 20 + y, 3.6, 34, 27 + y, 3, R.teal);
-  s.limb(34.5, 38 + y, 1.3, 34.5, 6 + y, 1.3, R.brass).limb(31, 9 + y, 1, 31, 4 + y, .8, R.brass, .2).limb(38, 9 + y, 1, 38, 4 + y, .8, R.brass, .2).limb(31, 9.6 + y, 1, 38, 9.6 + y, 1, R.brass);
-  s.ball(20, 11.4 + y, 9, 8.6, R.brass, .02).ball(20, 12 + y, 5.8, 5.4, R.iron, .1).ball(20, 12 + y, 4.4, 4, R.ghost, -.05).dot(17, 11 + y, '#f4ffff', 2, 3).dot(22, 11 + y, '#f4ffff', 2, 3);
+  a = a || {}; var s = body(a), y = Math.sin((a.t || 0) * 6.283) * .7, v = a.turn ? 1.8 : 0, k = a.hit, f = k ? 3 : 0;
+  s.limb(15, 30, 3.6, 14 - f, 38, 3.4, R.teal, -.1).limb(25, 30, 3.6, 26 + f, 38, 3.4, R.teal, -.1).ball(13.4 - f, 39.4, 4.4, 2.3, R.brass, -.1).ball(26.6 + f, 39.4, 4.4, 2.3, R.brass, -.1);
+  s.ball(20, 25 + y, 10.4, 9.4, R.teal, -.06).ball(20 + v, 27 + y, 5, 5, R.brass, -.05).ball(20 + v, 27 + y, 3, 3, R.ghost, .15);
+  if (k) s.limb(10, 20, 3.6, 18, 29, 3, R.teal).limb(30, 20, 3.6, 36, 25, 3, R.teal).limb(8, 28.6, 1.3, 46, 24, 1.3, R.brass).limb(46, 20, 1, 53, 18.6, .8, R.brass, .25).limb(46, 24, 1, 54, 23, .8, R.brass, .25).limb(46, 28, 1, 53, 27.4, .8, R.brass, .25).limb(46, 20, 1, 46, 28, 1, R.brass);
+  else s.limb(10, 20 + y, 3.6, 6, 29 + y, 3, R.teal).limb(30, 20 + y, 3.6, 34, 27 + y, 3, R.teal).limb(34.5, 38 + y, 1.3, 34.5, 6 + y, 1.3, R.brass).limb(31, 9 + y, 1, 31, 4 + y, .8, R.brass, .2).limb(38, 9 + y, 1, 38, 4 + y, .8, R.brass, .2).limb(31, 9.6 + y, 1, 38, 9.6 + y, 1, R.brass);
+  s.ball(20, 11.4 + y, 9, 8.6, R.brass, .02).ball(20 + v, 12 + y, 5.8, 5.4, R.iron, .1).ball(20 + v, 12 + y, 4.4, 4, R.ghost, -.05); s.lit = true; s.dot(17 + Math.round(v * 1.3), 11 + y, '#f4ffff', 2, 3).dot(22 + Math.round(v * 1.3), 11 + y, '#f4ffff', 2, 3); s.lit = false;
   s.ball(20, 3.8 + y, 2.4, 1.8, R.brass, .15).ball(11, 12 + y, 1.8, 3, R.brass).ball(29, 12 + y, 1.8, 3, R.brass);
   return s.render();
 }
 function eye(a, fire) {
-  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * 1.4, C = fire ? R.ember : R.moss, M = fire ? R.slag : R.brass;
+  a = a || {}; var s = body(a), k = a.hit, y = k ? -1 : Math.sin((a.t || 0) * 6.283) * 1.4, C = fire ? R.ember : R.moss, M = fire ? R.slag : R.brass, v = a.turn ? 2.4 : 0;
   s.ball(20, 39, 8, 2.4, M, -.1).limb(20, 38, 2.4, 20, 28 + y, 2, M).limb(12, 26 + y, 1.6, 9, 10 + y, 1.4, M).limb(28, 26 + y, 1.6, 31, 10 + y, 1.4, M).limb(9, 10 + y, 1.4, 20, 3 + y, 1.4, M).limb(31, 10 + y, 1.4, 20, 3 + y, 1.4, M).ball(20, 3 + y, 2.4, 2, M, .15);
-  s.ball(20, 18 + y, 9.4, 9.4, R.bone, .06).ball(20, 18.6 + y, 5.8, 5.8, C, .12).ball(20, 18.6 + y, 2.2, 4.2, C, -.6).dot(16, 14 + y, '#ffffff', 2, 2).ball(20, 28.5 + y, 9, 2.4, M, .05);
+  s.ball(20, 18 + y, 9.4, 9.4, R.bone, .06); s.lit = true; s.ball(20 + v, 18.6 + y, k ? 7.2 : 5.8, k ? 7.2 : 5.8, C, k ? .45 : .12); s.lit = false; s.ball(20 + v * 1.4, 18.6 + y, k ? 1.4 : 2.2, k ? 5.6 : 4.2, C, -.6).dot(16, 14 + y, '#ffffff', 2, 2).ball(20, 28.5 + y, 9, 2.4, M, .05);
+  if (k) for (var i = 0; i < 8; i++) { var t = i / 8 * 6.283; s.lit = true; s.limb(20 + Math.cos(t) * 12, 18 + y + Math.sin(t) * 11, .8, 20 + Math.cos(t) * 16, 18 + y + Math.sin(t) * 15, .7, C, .5); s.lit = false; }
   return s.render();
 }
 function imp(a) {
-  var s = new Sprite(40, 44), t = ((a && a.t) || 0) * 6.283, y = Math.sin(t);
-  s.limb(16, 32, 2.4, 14, 38, 1.8, R.ember, -.2).limb(24, 32, 2.4, 26, 38, 1.8, R.ember, -.2).limb(27, 32, 1.4, 34, 28 + y * 2, 1, R.ember, -.1);
-  s.ball(20, 28 + y, 7.6, 7.4, R.ember, -.08).limb(13, 25 + y, 2, 7, 20 - y * 2, 1.8, R.ember).limb(27, 25 + y, 2, 33, 20 + y * 2, 1.8, R.ember);
-  s.ball(20, 17 + y, 9, 7.8, R.ember, .02).limb(13, 12 + y, 2.2, 8.5, 4 + y, .8, R.slag, .1).limb(27, 12 + y, 2.2, 31.5, 4 + y, .8, R.slag, .1);
-  s.poly([[14, 14 + y], [18.5, 16.5 + y], [18.5, 19 + y], [14, 18 + y]], R.ember, 1.2, 1.2).poly([[26, 14 + y], [21.5, 16.5 + y], [21.5, 19 + y], [26, 18 + y]], R.ember, 1.2, 1.2).dot(16.4, 16.5 + y, '#2a0812', 1, 2).dot(23, 16.5 + y, '#2a0812', 1, 2);
-  s.poly([[15, 21 + y], [25, 21 + y], [20, 24.5 + y]], R.slag, 0, 0).dot(17, 21 + y, '#fff0a0', 1, 1).dot(22, 21 + y, '#fff0a0', 1, 1).limb(20, 9 + y, 2, 20 + y, 2, .8, R.ember, .35);
+  a = a || {}; var s = body(a), t = (a.t || 0) * 6.283, k = a.hit, y = k ? -3 : Math.sin(t), v = a.turn ? 1.6 : 0;
+  s.limb(16, 32 + (k ? y : 0), 2.4, k ? 10 : 14, k ? 34 : 38, 1.8, R.ember, -.2).limb(24, 32 + (k ? y : 0), 2.4, k ? 22 : 26, k ? 37 : 38, 1.8, R.ember, -.2).limb(k ? 13 : 27, 32, 1.4, k ? 4 : 34, 28 + y * 2, 1, R.ember, -.1);
+  s.ball(20, 28 + y, 7.6, 7.4, R.ember, -.08).limb(13, 25 + y, 2, k ? 9 : 7, (k ? 14 : 20) - y * (k ? 0 : 2), 1.8, R.ember);
+  if (k) { s.limb(27, 25 + y, 2.1, 38, 20 + y, 1.9, R.ember); [[45, 16], [46, 20.4], [44, 24]].forEach(function (q) { s.limb(38, 20 + y, 1.3, q[0], q[1] + y, .6, R.slag, .3); }); } else s.limb(27, 25 + y, 2, 33, 20 + y * 2, 1.8, R.ember);
+  s.ball(20 + v * .5, 17 + y, 9, 7.8, R.ember, .02).limb(13, 12 + y, 2.2, 8.5, 4 + y, .8, R.slag, .1).limb(27, 12 + y, 2.2, 31.5, 4 + y, .8, R.slag, .1); s.lit = true;
+  s.poly([[14 + v, 14 + y], [18.5 + v, 16.5 + y], [18.5 + v, 19 + y], [14 + v, 18 + y]], R.ember, 1.2, 1.2).poly([[26 + v, 14 + y], [21.5 + v, 16.5 + y], [21.5 + v, 19 + y], [26 + v, 18 + y]], R.ember, 1.2, 1.2); s.lit = false; s.dot(16.4 + v * 1.5, 16.5 + y, '#2a0812', 1, 2).dot(23 + v * 1.5, 16.5 + y, '#2a0812', 1, 2);
+  s.poly([[15 + v, 21 + y], [25 + v, 21 + y], [20 + v, (k ? 27 : 24.5) + y]], R.slag, 0, 0).dot(17 + v, 21 + y, '#fff0a0', 1, k ? 2 : 1).dot(22 + v, 21 + y, '#fff0a0', 1, k ? 2 : 1).limb(20, 9 + y, 2, 20 + (k ? -3 : y), 2, .8, R.ember, .35);
   return s.render('#260612');
 }
 function golem(a) {
-  var s = new Sprite(40, 44), y = Math.sin(((a && a.t) || 0) * 6.283) * .6;
-  s.limb(13.5, 31, 4.6, 12.5, 38, 4.4, R.slag).limb(26.5, 31, 4.6, 27.5, 38, 4.4, R.slag);
-  s.ball(20, 23 + y, 13, 11, R.slag, .02).ball(6.6, 20 + y, 5.6, 5.6, R.slag, .06).ball(33.4, 20 + y, 5.6, 5.6, R.slag, .06).limb(5.4, 23 + y, 4, 5, 32 + y, 5, R.slag).limb(34.6, 23 + y, 4, 35, 32 + y, 5, R.slag);
-  s.ball(20, 10.6 + y, 7.4, 6.6, R.slag, .08);
-  [[20, 19, 16, 24], [16, 24, 21, 27], [21, 27, 18, 32], [16, 24, 10, 23], [21, 27, 28, 25], [5, 27, 8, 31], [33, 26, 36, 31]].forEach(function (q) { s.limb(q[0], q[1] + y, .8, q[2], q[3] + y, .7, R.ember, .45); });
-  s.poly([[15, 9 + y], [19, 10.6 + y], [15, 12.6 + y]], R.ember, 1.1, 1).poly([[25, 9 + y], [21, 10.6 + y], [25, 12.6 + y]], R.ember, 1.1, 1);
+  a = a || {}; var s = body(a), y = Math.sin((a.t || 0) * 6.283) * .6, v = a.turn ? 1.6 : 0, k = a.hit;
+  s.limb(13.5, 31, 4.6, k ? 9.5 : 12.5, 38, 4.4, R.slag).limb(26.5, 31, 4.6, k ? 29.5 : 27.5, 38, 4.4, R.slag);
+  s.ball(20, 23 + y, 13, 11, R.slag, .02).ball(6.6, 20 + y, 5.6, 5.6, R.slag, .06).limb(5.4, 23 + y, 4, 5, 32 + y, 5, R.slag);
+  if (k) s.ball(33.4, 20, 5.8, 5.6, R.slag, .06).limb(34, 21, 4.4, 45, 23, 5.4, R.slag, .04).ball(47.6, 23, 6.6, 6.4, R.slag, .1); else s.ball(33.4, 20 + y, 5.6, 5.6, R.slag, .06).limb(34.6, 23 + y, 4, 35, 32 + y, 5, R.slag);
+  s.ball(20 + v * .5, 10.6 + y, 7.4, 6.6, R.slag, .08); s.lit = true;
+  [[20, 19, 16, 24], [16, 24, 21, 27], [21, 27, 18, 32], [16, 24, 10, 23], [21, 27, 28, 25], [5, 27, 8, 31]].concat(k ? [[44, 20, 48, 24], [48, 24, 52, 21], [48, 24, 47, 28]] : [[33, 26, 36, 31]]).forEach(function (q) { s.limb(q[0], q[1] + y, .8, q[2], q[3] + y, .7, R.ember, .45); });
+  s.poly([[15 + v, 9 + y], [19 + v, 10.6 + y], [15 + v, 12.6 + y]], R.ember, 1.1, 1).poly([[25 + v, 9 + y], [21 + v, 10.6 + y], [25 + v, 12.6 + y]], R.ember, 1.1, 1); s.lit = false;
   return s.render('#0c0810');
 }
 // bosses: 96x96, feet at y = 92

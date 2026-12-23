@@ -47,6 +47,17 @@
   background: var(--wl-ink); color: #ffd9a0; border: 2px solid #6b5030; opacity: 0; transition: opacity 0.15s;
 }
 .wl-say.wl-on { opacity: 1; }
+/* what a foe is, and what it costs */
+.wl-card {
+  position: absolute; z-index: 3; transform: translateX(-50%); pointer-events: none; width: max-content; max-width: min(300px, 92%); box-sizing: border-box; padding: 9px 13px 10px; font-size: 15px; line-height: 1.35;
+  background: #14131f; color: var(--wl-text); border: 2px solid var(--wl-line); box-shadow: 0 6px 0 rgba(5, 4, 12, 0.55); visibility: hidden; opacity: 0; transition: opacity 0.12s;
+}
+.wl-card.wl-on { visibility: visible; opacity: 1; }
+.wl-card strong { display: block; color: var(--wl-gold); font-size: 17px; }
+.wl-card .wl-card-row { display: flex; gap: 14px; color: var(--wl-dim); margin: 1px 0 5px; }
+.wl-card .wl-card-row span { white-space: nowrap; }
+.wl-card .wl-card-row b { color: var(--wl-text); }
+.wl-card .wl-card-note { color: #ffb59a; margin-top: 4px; }
 .wl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* the shell's overlay and toast in the game's own type */
